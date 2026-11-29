@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { Modal, Pressable, StyleSheet, Text, View, Switch } from "react-native";
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  Switch,
+} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
@@ -135,35 +142,47 @@ export function MerchantMemoryModal({
           onPress={handleBackdropDismiss}
           accessibilityLabel="Dismiss merchant memory"
         />
+
         <View
           style={[
             styles.card,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.divider,
             },
           ]}
         >
+          {/* Close mini cross */}
+          <Pressable
+            onPress={handleBackdropDismiss}
+            style={[
+              styles.closeBtn,
+              { backgroundColor: colors.surfaceRecessed },
+            ]}
+            hitSlop={10}
+            accessibilityLabel="Close"
+          >
+            <Feather name="x" size={16} color={colors.fgMuted} />
+          </Pressable>
+
           {step === "APPLY_HISTORY" ? (
             <>
               {/* STEP 1: Apply to previous transactions */}
-              <View style={styles.headerRow}>
+              <View style={styles.header}>
                 <View
                   style={[
-                    styles.iconWrap,
+                    styles.iconPill,
                     { backgroundColor: `${colors.primary}18` },
                   ]}
                 >
-                  <Feather name="clock" size={20} color={colors.primary} />
+                  <Feather name="clock" size={18} color={colors.primary} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.eyebrow, { color: colors.primary }]}>
-                    STEP 1 OF 2 · PREVIOUS TRANSACTIONS
-                  </Text>
-                  <Text style={[styles.title, { color: colors.fg }]}>
-                    Apply to previous transactions?
-                  </Text>
-                </View>
+                <Text style={[styles.eyebrow, { color: colors.primary }]}>
+                  STEP 1 OF 2 · PREVIOUS TRANSACTIONS
+                </Text>
+                <Text style={[styles.title, { color: colors.fg }]}>
+                  Apply to previous transactions?
+                </Text>
               </View>
 
               <Text style={[styles.body, { color: colors.fgMuted }]}>
@@ -194,7 +213,7 @@ export function MerchantMemoryModal({
                     styles.overwriteBox,
                     {
                       backgroundColor: colors.surfaceRecessed,
-                      borderColor: colors.border,
+                      borderColor: colors.divider,
                     },
                   ]}
                 >
@@ -223,11 +242,15 @@ export function MerchantMemoryModal({
               )}
 
               {/* Action Buttons for Step 1 */}
-              <View style={styles.verticalActionCol}>
+              <View style={styles.actionCol}>
                 <Pressable
                   onPress={handleApplyHistory}
                   disabled={isApplyingHistory}
-                  style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    { backgroundColor: colors.primary },
+                    (pressed || isApplyingHistory) && { opacity: 0.85 },
+                  ]}
                   accessibilityRole="button"
                 >
                   <Feather
@@ -251,9 +274,10 @@ export function MerchantMemoryModal({
 
                 <Pressable
                   onPress={handleSkipHistory}
-                  style={[
+                  style={({ pressed }) => [
                     styles.secondaryBtn,
                     { backgroundColor: colors.surfaceRecessed },
+                    pressed && { opacity: 0.85 },
                   ]}
                   accessibilityRole="button"
                 >
@@ -266,10 +290,15 @@ export function MerchantMemoryModal({
 
                 <Pressable
                   onPress={handleNotNow}
-                  style={styles.ghostBtn}
+                  style={({ pressed }) => [
+                    styles.ghostBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.ghostBtnText, { color: colors.fgMuted }]}>
+                  <Text
+                    style={[styles.ghostBtnText, { color: colors.fgMuted }]}
+                  >
                     Not now
                   </Text>
                 </Pressable>
@@ -278,38 +307,80 @@ export function MerchantMemoryModal({
           ) : (
             <>
               {/* STEP 2: Always use for future transactions */}
-              <View style={styles.headerRow}>
+              <View style={styles.header}>
                 <View
                   style={[
-                    styles.iconWrap,
+                    styles.iconPill,
                     { backgroundColor: `${colors.primary}18` },
                   ]}
                 >
-                  <CategoryVisual categoryName={resolvedCategory} size="small" />
+                  <Feather name="bookmark" size={18} color={colors.primary} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.eyebrow, { color: colors.primary }]}>
-                    {hasHistory
-                      ? "STEP 2 OF 2 · FUTURE TRANSACTIONS"
-                      : "MERCHANT MEMORY"}
+                <Text style={[styles.eyebrow, { color: colors.primary }]}>
+                  {hasHistory
+                    ? "STEP 2 OF 2 · FUTURE TRANSACTIONS"
+                    : "MERCHANT MEMORY"}
+                </Text>
+                <Text style={[styles.title, { color: colors.fg }]}>
+                  Remember {resolvedMerchant}?
+                </Text>
+              </View>
+
+              {/* Clean Rule Mapping Preview Card */}
+              <View
+                style={[
+                  styles.ruleCard,
+                  {
+                    backgroundColor: colors.surfaceRecessed,
+                    borderColor: colors.divider,
+                  },
+                ]}
+              >
+                <View style={styles.ruleSide}>
+                  <View
+                    style={[
+                      styles.miniIconWrap,
+                      { backgroundColor: colors.surface },
+                    ]}
+                  >
+                    <Feather name="tag" size={13} color={colors.fgMuted} />
+                  </View>
+                  <Text
+                    style={[styles.ruleMerchantText, { color: colors.fg }]}
+                    numberOfLines={1}
+                  >
+                    {resolvedMerchant}
                   </Text>
-                  <Text style={[styles.title, { color: colors.fg }]}>
-                    Remember {resolvedMerchant}?
+                </View>
+
+                <View style={styles.arrowWrap}>
+                  <Feather
+                    name="arrow-right"
+                    size={14}
+                    color={colors.fgSubtle}
+                  />
+                </View>
+
+                <View style={styles.ruleSide}>
+                  <CategoryVisual
+                    categoryName={resolvedCategory}
+                    size="small"
+                  />
+                  <Text
+                    style={[
+                      styles.ruleCategoryText,
+                      { color: colors.primary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {resolvedCategory}
                   </Text>
                 </View>
               </View>
 
+              {/* Concise supporting text explaining what remembering the merchant will do */}
               <Text style={[styles.body, { color: colors.fgMuted }]}>
-                Always use{" "}
-                <Text
-                  style={{
-                    fontWeight: fontWeight.semibold,
-                    color: colors.primary,
-                  }}
-                >
-                  {resolvedCategory}
-                </Text>{" "}
-                for future transactions from{" "}
+                Future transactions from{" "}
                 <Text
                   style={{
                     fontWeight: fontWeight.semibold,
@@ -318,19 +389,31 @@ export function MerchantMemoryModal({
                 >
                   {resolvedMerchant}
                 </Text>{" "}
-                as well?
+                will automatically be categorized as{" "}
+                <Text
+                  style={{
+                    fontWeight: fontWeight.semibold,
+                    color: colors.primary,
+                  }}
+                >
+                  {resolvedCategory}
+                </Text>.
               </Text>
 
               {/* Action Buttons for Step 2 */}
-              <View style={styles.verticalActionCol}>
+              <View style={styles.actionCol}>
                 <Pressable
                   onPress={handleAlwaysUse}
-                  style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    { backgroundColor: colors.primary },
+                    pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
+                  ]}
                   accessibilityRole="button"
                 >
                   <Feather
-                    name="zap"
-                    size={16}
+                    name="bookmark"
+                    size={15}
                     color={colors.onPrimary}
                     style={{ marginRight: 6 }}
                   />
@@ -343,10 +426,15 @@ export function MerchantMemoryModal({
 
                 <Pressable
                   onPress={handleNotNow}
-                  style={styles.ghostBtn}
+                  style={({ pressed }) => [
+                    styles.ghostBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.ghostBtnText, { color: colors.fgMuted }]}>
+                  <Text
+                    style={[styles.ghostBtnText, { color: colors.fgMuted }]}
+                  >
                     Not now
                   </Text>
                 </Pressable>
@@ -362,82 +450,139 @@ export function MerchantMemoryModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
+    backgroundColor: "rgba(0, 0, 0, 0.72)",
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: spacing[4],
+    paddingHorizontal: spacing[5],
   },
   card: {
     width: "100%",
-    maxWidth: 390,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    padding: spacing[5],
+    maxWidth: 360,
+    borderRadius: radius.hero,
+    borderWidth: 1.5,
+    paddingTop: spacing[5],
+    paddingBottom: spacing[5],
+    paddingHorizontal: spacing[5],
     gap: spacing[4],
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.25,
-    shadowRadius: 16,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    elevation: 12,
+    position: "relative",
   },
-  headerRow: {
-    flexDirection: "row",
+  closeBtn: {
+    position: "absolute",
+    top: 14,
+    right: 14,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: "center",
-    gap: spacing[3],
+    justifyContent: "center",
+    zIndex: 10,
   },
-  iconWrap: {
+  header: {
+    alignItems: "center",
+    marginTop: spacing[1],
+  },
+  iconPill: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: spacing[2],
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: fontWeight.bold,
     letterSpacing: 0.8,
-    marginBottom: 2,
+    marginBottom: 4,
     textTransform: "uppercase",
+    textAlign: "center",
   },
   title: {
-    fontSize: fontSize.base,
+    fontSize: fontSize.lg,
     fontWeight: fontWeight.bold,
-    lineHeight: 22,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+    textAlign: "center",
+  },
+  ruleCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+    borderRadius: radius.xl,
+    borderWidth: 1,
+  },
+  ruleSide: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing[2],
+  },
+  arrowWrap: {
+    paddingHorizontal: spacing[2],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniIconWrap: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ruleMerchantText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    flexShrink: 1,
+  },
+  ruleCategoryText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    flexShrink: 1,
   },
   body: {
     fontSize: fontSize.sm,
     lineHeight: 20,
+    textAlign: "center",
+    paddingHorizontal: spacing[1],
   },
-  verticalActionCol: {
+  actionCol: {
     gap: spacing[2],
     marginTop: spacing[1],
   },
-  secondaryBtn: {
+  primaryBtn: {
+    height: 48,
     flexDirection: "row",
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[4],
-    borderRadius: radius.lg,
+    borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: spacing[4],
+  },
+  primaryBtnText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+    letterSpacing: 0.2,
+  },
+  secondaryBtn: {
+    height: 44,
+    flexDirection: "row",
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing[4],
   },
   secondaryBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
   },
-  primaryBtn: {
-    flexDirection: "row",
-    paddingVertical: spacing[3],
-    paddingHorizontal: spacing[4],
-    borderRadius: radius.lg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryBtnText: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.bold,
-  },
   ghostBtn: {
-    paddingVertical: spacing[2],
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -15,6 +15,7 @@ import { MascotGuide } from "@/components/MascotGuide";
 import { preloadMascots } from "@/utils/mascotPreloader";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
 import { currencySymbol } from "@/utils/format";
+import { motion } from "@/constants/motion";
 
 const ENLIGHTENMENT_QUOTES = [
   "Every expense tracked brings clarity to your wealth.",
@@ -24,53 +25,46 @@ const ENLIGHTENMENT_QUOTES = [
   "Clarity creates confidence. Keep building your financial future.",
 ];
 
+const INCOME_QUOTES = [
+  "Every inflow strengthens your financial runway.",
+  "Wealth grows when income is given purpose.",
+  "Another step toward financial independence.",
+  "Mindful tracking turns earnings into lasting wealth.",
+  "Clarity and peace of mind with every transaction.",
+];
+
 export function ExpenseCelebrationModal() {
   const { celebrationExpense, dismissCelebration, settings } = useFinance();
   const colors = useColors();
 
-  const scaleAnim = useRef(new Animated.Value(0.82)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
-  const translateYAnim = useRef(new Animated.Value(24)).current;
-
   const quoteIndexRef = useRef(0);
 
+  const isIncome = celebrationExpense?.type === "INCOME";
+
   useEffect(() => {
-    void preloadMascots(["completed"]);
+    void preloadMascots(["completed", "income-popup"]);
   }, []);
 
   useEffect(() => {
     if (celebrationExpense) {
-      quoteIndexRef.current = Math.floor(
-        Math.random() * ENLIGHTENMENT_QUOTES.length,
-      );
+      const quotes =
+        celebrationExpense.type === "INCOME"
+          ? INCOME_QUOTES
+          : ENLIGHTENMENT_QUOTES;
+      quoteIndexRef.current = Math.floor(Math.random() * quotes.length);
 
       // Trigger crisp celebration haptic
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
-      // Spring entrance
-      scaleAnim.setValue(0.82);
+      // Smooth fade entrance — card stays in position without jump or scale
       opacityAnim.setValue(0);
-      translateYAnim.setValue(24);
-
-      Animated.parallel([
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          friction: 6,
-          tension: 80,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacityAnim, {
-          toValue: 1,
-          duration: 220,
-          useNativeDriver: true,
-        }),
-        Animated.spring(translateYAnim, {
-          toValue: 0,
-          friction: 7,
-          tension: 70,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      Animated.timing(opacityAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: motion.easingDecelerate,
+        useNativeDriver: true,
+      }).start();
 
       // Auto-dismiss after 3.8s of delightful display
       const timer = setTimeout(() => {
@@ -82,18 +76,12 @@ export function ExpenseCelebrationModal() {
   }, [celebrationExpense]);
 
   const handleDismiss = () => {
-    Animated.parallel([
-      Animated.timing(opacityAnim, {
-        toValue: 0,
-        duration: 160,
-        useNativeDriver: true,
-      }),
-      Animated.timing(scaleAnim, {
-        toValue: 0.9,
-        duration: 160,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
+    Animated.timing(opacityAnim, {
+      toValue: 0,
+      duration: 180,
+      easing: motion.easingDecelerate,
+      useNativeDriver: true,
+    }).start(() => {
       dismissCelebration();
     });
   };
@@ -102,14 +90,16 @@ export function ExpenseCelebrationModal() {
 
   const sym = currencySymbol(settings.currency || "INR");
   const formattedAmount = `${sym}${celebrationExpense.amount.toLocaleString()}`;
-  const categoryLabel = celebrationExpense.category || "Expense";
-  const quote = ENLIGHTENMENT_QUOTES[quoteIndexRef.current];
+  const categoryLabel =
+    celebrationExpense.category || (isIncome ? "Income" : "Expense");
+  const quotes = isIncome ? INCOME_QUOTES : ENLIGHTENMENT_QUOTES;
+  const quote = quotes[quoteIndexRef.current % quotes.length];
 
   return (
     <Modal
       visible={Boolean(celebrationExpense)}
       transparent
-      animationType="none"
+      animationType="fade"
       onRequestClose={handleDismiss}
     >
       <View style={styles.backdrop}>
@@ -126,7 +116,6 @@ export function ExpenseCelebrationModal() {
               backgroundColor: colors.surface,
               borderColor: `${colors.primary}35`,
               opacity: opacityAnim,
-              transform: [{ scale: scaleAnim }, { translateY: translateYAnim }],
             },
           ]}
         >
@@ -143,7 +132,7 @@ export function ExpenseCelebrationModal() {
             <Feather name="x" size={16} color={colors.fgMuted} />
           </Pressable>
 
-          {/* Mascot with gentle float and aura */}
+          {/* Mascot with gentle float and aura (okay for income, completed for expense) */}
           <View style={styles.mascotWrap}>
             <View
               style={[
@@ -151,10 +140,15 @@ export function ExpenseCelebrationModal() {
                 { backgroundColor: `${colors.primary}20` },
               ]}
             />
-            <MascotGuide mascot="completed" size={140} floating glow />
+            <MascotGuide
+              mascot={isIncome ? "income-popup" : "completed"}
+              size={140}
+              floating
+              glow
+            />
           </View>
 
-          {/* Heading */}
+          {/* Heading and Content */}
           <View style={styles.contentWrap}>
             <View style={styles.badgeRow}>
               <View
@@ -163,17 +157,21 @@ export function ExpenseCelebrationModal() {
                   { backgroundColor: `${colors.primary}18` },
                 ]}
               >
-                <Feather name="check" size={13} color={colors.primary} />
+                <Feather
+                  name={isIncome ? "arrow-down-left" : "check"}
+                  size={13}
+                  color={colors.primary}
+                />
                 <Text
                   style={[styles.sparkleBadgeText, { color: colors.primary }]}
                 >
-                  TRACKED IN 2 SECONDS
+                  {isIncome ? "INCOME RECEIVED" : "TRACKED IN 2 SECONDS"}
                 </Text>
               </View>
             </View>
 
             <Text style={[styles.title, { color: colors.fg }]}>
-              Expense Logged! ✨
+              {isIncome ? "Income logged" : "Expense Logged! ✨"}
             </Text>
 
             {/* Amount & Category Pill */}
@@ -203,7 +201,7 @@ export function ExpenseCelebrationModal() {
               </Text>
             </View>
 
-            {/* Enlightenment Microcopy */}
+            {/* Microcopy Quote */}
             <Text style={[styles.quoteText, { color: colors.fgMuted }]}>
               "{quote}"
             </Text>
@@ -223,13 +221,23 @@ export function ExpenseCelebrationModal() {
             <Text style={[styles.doneBtnText, { color: colors.onPrimary }]}>
               Great, keep going
             </Text>
-            <Feather name="arrow-right" size={16} color={colors.onPrimary} />
+            <Feather
+              name="arrow-right"
+              size={16}
+              color={colors.onPrimary}
+            />
           </Pressable>
         </Animated.View>
       </View>
     </Modal>
   );
 }
+
+export {
+  ExpenseCelebrationModal as TransactionConfirmationModal,
+  ExpenseCelebrationModal as TransactionCelebrationModal,
+  ExpenseCelebrationModal as IncomeCelebrationModal,
+};
 
 const styles = StyleSheet.create({
   backdrop: {

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\candidate.json",
+    "sha256": "8598b19eb6c4eda13f155e85feb4868367aa24c28d9264eaab610f553c86fa3e",
+    "bytes": 9549
+  },
+  "artifact": {
+    "path": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\zeno-finance-architecture.html",
+    "sha256": "9ade3e19f8fb42b3be8734c858af6ab11359ed96abe1cffb7a758e103ae65ffc",
+    "bytes": 867569
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\zeno-finance-architecture.finalize.json",
+    "summaryReceipt": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\zeno-finance-architecture.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\zeno-finance-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-10-28T10:06:18.115Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 12002,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 2,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "voice-to-autotrack",
+            "from": "voice-ocr",
+            "to": "auto-track",
+            "label": "parsed payload",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "autotrack-to-context",
+            "from": "auto-track",
+            "to": "finance-context",
+            "label": "classified tx",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 4,
+          "stretch": 1.729,
+          "directCorridorBlockers": [
+            {
+              "id": "local-storage",
+              "label": "AsyncStorage",
+              "box": [
+                500,
+                180,
+                140,
+                60
+              ]
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "voice-ocr → auto-track needs 3 bends: move node voice-ocr or auto-track so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

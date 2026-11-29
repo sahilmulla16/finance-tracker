@@ -351,6 +351,9 @@ export function parseUniversalSms(
     // E.g. "Sent by Raeesa Mulla: Rs. 2,000 credited to your account."
     const senderMatch =
       ctx.cleanedText.match(
+        /\b([A-Za-z0-9\s&'@._-]{2,40}?)\s+sent\s+you\b/i,
+      ) ||
+      ctx.cleanedText.match(
         /\b(?:from|received\s+from|by\s+transfer\s+from|transfer\s+from)\s+([A-Za-z0-9\s&'@._-]{2,40}?)(?:\s+via|\s+through|\s+using|\s+on|\s+dated|\s+a\/c|\s+account|\.|\,|$|credited)/i,
       ) ||
       ctx.cleanedText.match(
@@ -363,7 +366,12 @@ export function parseUniversalSms(
 
     // Determine merchant and category:
     // IMPORTANT: A person's name must NEVER be the category!
-    if (ctx.cleanedText.toLowerCase().includes("salary")) {
+    if (/\bcashback\b/i.test(ctx.cleanedText)) {
+      rawMerchant = "Cashback";
+      merchantCategory = "Cashback";
+      payerName = "Cashback";
+      counterparty = "Cashback";
+    } else if (ctx.cleanedText.toLowerCase().includes("salary")) {
       rawMerchant = "Salary";
       merchantCategory = "Salary";
       payerName = extractedSender !== "Unknown Sender" ? extractedSender : "Salary";

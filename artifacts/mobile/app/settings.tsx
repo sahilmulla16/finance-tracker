@@ -36,7 +36,7 @@ import { Card } from "@/components/ui/Card";
 import { ListItem } from "@/components/ui/ListItem";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { Toggle } from "@/components/ui/Toggle";
-import { BankLogo, CategoryVisual } from "@/components/ui";
+import { BankLogo, BottomSheetModal, CategoryVisual } from "@/components/ui";
 
 const palette = [
   "#2868E8",
@@ -89,6 +89,7 @@ function CategoryEditor({
 }) {
   const { addCategory, updateCategory } = useFinance();
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(initial?.name || "");
   const [icon, setIcon] = useState(initial?.icon || icons[0]);
   const [color, setColor] = useState(initial?.color || palette[0]);
@@ -100,15 +101,18 @@ function CategoryEditor({
     onClose();
   };
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, spacing[8]),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.editor, { backgroundColor: colors.surface }]}>
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.editorHeader}>
             <Text style={[styles.editorTitle, { color: colors.fg }]}>
@@ -189,9 +193,7 @@ function CategoryEditor({
             </Text>
             <Feather name="check" size={18} color={colors.onPrimary} />
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -207,17 +209,21 @@ function ProfileEditor({
   onSave: (name: string) => void;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [editName, setEditName] = useState(name);
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, spacing[8]),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.editor, { backgroundColor: colors.surface }]}>
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.editorHeader}>
             <Text style={[styles.editorTitle, { color: colors.fg }]}>
@@ -255,9 +261,7 @@ function ProfileEditor({
             </Text>
             <Feather name="check" size={18} color={colors.onPrimary} />
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -273,6 +277,7 @@ function PaymentMethodEditor({
   const { addPaymentMethod, updatePaymentMethod, paymentMethods } =
     useFinance();
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(initial?.name || "");
   const [isDefault, setIsDefault] = useState(initial?.isDefault || false);
   const save = async () => {
@@ -292,15 +297,18 @@ function PaymentMethodEditor({
     onClose();
   };
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, spacing[8]),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.editor, { backgroundColor: colors.surface }]}>
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.editorHeader}>
             <Text style={[styles.editorTitle, { color: colors.fg }]}>
@@ -339,9 +347,7 @@ function PaymentMethodEditor({
             </Text>
             <Feather name="check" size={18} color={colors.onPrimary} />
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -355,6 +361,7 @@ function ImportModal({
   onImport: (json: string) => void;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [importing, setImporting] = useState(false);
   const pickFile = async () => {
     try {
@@ -375,15 +382,18 @@ function ImportModal({
     }
   };
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, spacing[8]),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.editor, { backgroundColor: colors.surface }]}>
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.editorHeader}>
             <Text style={[styles.editorTitle, { color: colors.fg }]}>
@@ -420,9 +430,7 @@ function ImportModal({
             ⚠ This will replace all current data. Export a backup first if
             needed.
           </Text>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -450,6 +458,7 @@ function AccountEditor({
 }) {
   const { addAccount, updateAccount, accounts } = useFinance();
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(initial?.name || "");
   const [type, setType] = useState<AccountType>(initial?.type || "CASH");
   const [currency, setCurrency] = useState(initial?.currency || "INR");
@@ -487,15 +496,18 @@ function AccountEditor({
   };
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, spacing[8]),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.editor, { backgroundColor: colors.surface }]}>
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.editorHeader}>
             <Text style={[styles.editorTitle, { color: colors.fg }]}>
@@ -612,9 +624,7 @@ function AccountEditor({
             </Text>
             <Feather name="check" size={18} color={colors.onPrimary} />
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -829,7 +839,7 @@ export default function SettingsScreen() {
       <ScrollView
         contentContainerStyle={{
           paddingTop: insets.top + spacing[4],
-          paddingBottom: spacing[10],
+          paddingBottom: insets.bottom + spacing[10],
         }}
       >
         <View style={styles.header}>
@@ -1038,6 +1048,12 @@ export default function SettingsScreen() {
               title="Quick Add"
               subtitle="2× Volume Down & Triggers"
               onPress={() => router.push("/quick-add-settings")}
+            />
+            <ListItem
+              icon="message-circle"
+              title="Zeno Moments"
+              subtitle="Floating Reactions & Commentary"
+              onPress={() => router.push("/zeno-moments")}
             />
             <ListItem
               icon="smartphone"

@@ -16,7 +16,7 @@ import * as Haptics from "expo-haptics";
 import { useFinance } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
-import { CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import { BottomSheetModal, CategoryVisual, DeleteConfirmationModal, MerchantLogo } from "@/components/ui";
 import { MerchantRule } from "@/types/merchantRules";
 
 export default function MerchantRulesScreen() {
@@ -263,8 +263,9 @@ export default function MerchantRulesScreen() {
                 >
                   <View style={styles.ruleTopRow}>
                     <View style={styles.ruleVisualWrap}>
-                      <CategoryVisual
-                        categoryName={rule.categoryName}
+                      <MerchantLogo
+                        merchant={rule.displayMerchant}
+                        category={rule.categoryName}
                         size="medium"
                         showBorder
                       />
@@ -371,26 +372,18 @@ export default function MerchantRulesScreen() {
       </ScrollView>
 
       {/* Category Picker Modal */}
-      <Modal
+      <BottomSheetModal
         visible={categoryPickerVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCategoryPickerVisible(false)}
+        onClose={() => setCategoryPickerVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[
+          styles.pickerSheet,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setCategoryPickerVisible(false)}
-          />
-          <View
-            style={[
-              styles.pickerSheet,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
             <View style={styles.pickerHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.pickerTitle, { color: colors.fg }]}>
@@ -471,9 +464,7 @@ export default function MerchantRulesScreen() {
                   );
                 })}
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </BottomSheetModal>
 
       {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal

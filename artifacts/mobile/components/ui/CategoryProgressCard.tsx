@@ -48,6 +48,7 @@ export type CategoryProgressCardProps = {
   isGoal?: boolean;
   currency?: Currency;
   onPress?: () => void;
+  onLongPress?: () => void;
   onAddPress?: () => void;
   width?: number;
 };
@@ -63,8 +64,9 @@ export function CategoryProgressCard({
   isGoal = false,
   currency = "INR",
   onPress,
+  onLongPress,
   onAddPress,
-  width = 166,
+  width = 170,
 }: CategoryProgressCardProps) {
   const colors = useColors();
   const isDark = colors.isDark;
@@ -76,7 +78,189 @@ export function CategoryProgressCard({
       ? Math.min(100, Math.round((amount / targetOrLimit) * 100))
       : 0;
 
-  // Concentric ring dimensions
+  // ─── Goal Card Variant (Home Screen Widget) ────────────────
+  if (isGoal) {
+    const ringSize = 44;
+    const strokeWidth = 3.5;
+    const radiusVal = (ringSize - strokeWidth) / 2;
+    const circumference = 2 * Math.PI * radiusVal;
+    const strokeDashoffset =
+      circumference -
+      (Math.max(0, Math.min(percentage, 100)) / 100) * circumference;
+
+    const daysLeftInfo = getDaysLeft(targetDate);
+    const pillColor = daysLeftInfo?.isPast
+      ? "#EF4444"
+      : daysLeftInfo && daysLeftInfo.days < 30
+        ? "#F59E0B"
+        : colors.primary;
+    const pillBg = daysLeftInfo?.isPast
+      ? "rgba(239, 68, 68, 0.20)"
+      : daysLeftInfo && daysLeftInfo.days < 30
+        ? "rgba(245, 158, 11, 0.20)"
+        : isDark
+          ? `${colors.primary}25`
+          : `${colors.primary}18`;
+
+    return (
+      <Pressable
+        onPress={onPress}
+        onLongPress={onLongPress}
+        style={({ pressed }) => [
+          styles.goalCard,
+          {
+            width,
+            backgroundColor: colors.surface,
+            borderColor: isDark
+              ? "rgba(255, 255, 255, 0.08)"
+              : "rgba(0, 0, 0, 0.06)",
+            opacity: pressed ? 0.94 : 1,
+            transform: [{ scale: pressed ? 0.985 : 1 }],
+          },
+        ]}
+      >
+        {/* Top Row: Large Artwork on Left + Circular Progress on Right */}
+        <View style={styles.goalTopRow}>
+          {/* Left: Artwork without container, sits directly on gradient surface */}
+          <View style={styles.goalArtworkContainer}>
+            {imageUrl ? (
+              <Image
+                source={{ uri: imageUrl }}
+                style={styles.goalArtworkImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <CategoryVisual
+                categoryName={iconName || title}
+                size={58}
+              />
+            )}
+          </View>
+
+          {/* Right: Circular Progress Ring with centered percentage */}
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              onAddPress?.();
+            }}
+            hitSlop={8}
+            style={styles.goalRingWrapper}
+            accessibilityRole="button"
+            accessibilityLabel={`Add funds to ${title}, currently ${percentage}%`}
+          >
+            <Svg
+              width={ringSize}
+              height={ringSize}
+              style={{ transform: [{ rotate: "-90deg" }] }}
+            >
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radiusVal}
+                stroke={
+                  isDark
+                    ? "rgba(255, 255, 255, 0.12)"
+                    : "rgba(0, 0, 0, 0.08)"
+                }
+                strokeWidth={strokeWidth}
+                fill="none"
+              />
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radiusVal}
+                stroke={colors.primary}
+                strokeWidth={strokeWidth}
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                strokeLinecap="round"
+                fill="none"
+              />
+            </Svg>
+            <View style={styles.goalRingCenter}>
+              <Text
+                style={[
+                  styles.goalRingPctText,
+                  { color: colors.fg },
+                ]}
+              >
+                {percentage}%
+              </Text>
+            </View>
+          </Pressable>
+        </View>
+
+        {/* Goal Name */}
+        <Text
+          style={[styles.goalTitleText, { color: colors.fg }]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+
+        {/* Saved Amount (Large Primary Financial Value) */}
+        <Text
+          style={[styles.goalSavedAmountText, { color: colors.fg }]}
+          numberOfLines={1}
+        >
+          {money(amount, currency)}
+        </Text>
+
+        {/* Target Amount & Remaining Days Row */}
+        <View style={styles.goalTargetDaysRow}>
+          <Text
+            style={[styles.goalTargetText, { color: colors.fgMuted }]}
+            numberOfLines={1}
+          >
+            of {money(targetOrLimit, currency)}
+          </Text>
+
+          {daysLeftInfo && (
+            <View
+              style={[
+                styles.goalDaysPill,
+                { backgroundColor: pillBg },
+              ]}
+            >
+              <Feather name="clock" size={10.5} color={pillColor} />
+              <Text
+                style={[
+                  styles.goalDaysPillText,
+                  { color: pillColor },
+                ]}
+              >
+                {daysLeftInfo.text}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* Bottom Horizontal Progress Bar */}
+        <View
+          style={[
+            styles.goalBottomTrack,
+            {
+              backgroundColor: isDark
+                ? "rgba(255, 255, 255, 0.12)"
+                : "rgba(0, 0, 0, 0.08)",
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.goalBottomFill,
+              {
+                width: `${percentage}%`,
+                backgroundColor: colors.primary,
+              },
+            ]}
+          />
+        </View>
+      </Pressable>
+    );
+  }
+
+  // ─── Budget / Non-Goal Variant ──────────────────────────────
   const ringSize = 48;
   const strokeWidth = 3.2;
   const radiusVal = (ringSize - strokeWidth) / 2;
@@ -84,11 +268,7 @@ export function CategoryProgressCard({
   const strokeDashoffset =
     circumference -
     (Math.max(0, Math.min(percentage, 100)) / 100) * circumference;
-
-  // Remaining or left calculation
   const remaining = Math.max(0, targetOrLimit - amount);
-
-  const daysLeftInfo = isGoal ? getDaysLeft(targetDate) : null;
 
   return (
     <Pressable
@@ -103,172 +283,77 @@ export function CategoryProgressCard({
         },
       ]}
     >
-      {/* Background Cover Photo for Goal */}
-      {isGoal && imageUrl && (
-        <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-          <Image
-            source={{ uri: imageUrl }}
-            style={[
-              StyleSheet.absoluteFillObject,
-              { opacity: 0.80 },
-            ]}
-            resizeMode="cover"
-          />
-          <LinearGradient
-            colors={["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.08)", "rgba(0, 0, 0, 0.23)"]}
-            locations={[0, 0.5, 1]}
-            style={StyleSheet.absoluteFillObject}
-          />
-        </View>
-      )}
-
       {/* Top Row */}
       <View style={styles.topRow}>
-        {isGoal ? (
-          <>
-            {/* Top Left placeholder so plus button aligns top-right */}
-            <View style={{ flex: 1 }} />
+        <View style={styles.ringWrapper}>
+          <View
+            style={[
+              styles.glowAura,
+              {
+                backgroundColor: effectiveColor,
+                shadowColor: effectiveColor,
+              },
+            ]}
+          />
+          <Svg
+            width={ringSize}
+            height={ringSize}
+            style={{ transform: [{ rotate: "-90deg" }] }}
+          >
+            <Circle
+              cx={ringSize / 2}
+              cy={ringSize / 2}
+              r={radiusVal}
+              stroke={
+                isDark
+                  ? "rgba(255, 255, 255, 0.08)"
+                  : "rgba(0, 0, 0, 0.08)"
+              }
+              strokeWidth={strokeWidth}
+              fill="none"
+            />
+            <Circle
+              cx={ringSize / 2}
+              cy={ringSize / 2}
+              r={radiusVal}
+              stroke={effectiveColor}
+              strokeWidth={strokeWidth}
+              strokeDasharray={circumference}
+              strokeDashoffset={strokeDashoffset}
+              strokeLinecap="round"
+              fill="none"
+            />
+          </Svg>
+          <View style={styles.innerBadge}>
+            <CategoryVisual
+              categoryName={title}
+              iconName={iconName}
+              size={30}
+              style={{ borderRadius: 15, overflow: "hidden" }}
+            />
+          </View>
+        </View>
 
-            {/* Top Right: Plus Button with Circular Progress Bar around it */}
+        <View style={styles.topRightCol}>
+          {onAddPress && (
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                onAddPress?.();
+                onAddPress();
               }}
               hitSlop={8}
-              style={styles.ringWrapper}
+              style={[
+                styles.quickAddBtn,
+                {
+                  backgroundColor: `${effectiveColor}24`,
+                  borderColor: `${effectiveColor}40`,
+                },
+              ]}
             >
-              {/* Luminous Glow Behind the Arc */}
-              <View
-                style={[
-                  styles.glowAura,
-                  {
-                    backgroundColor: effectiveColor,
-                    shadowColor: effectiveColor,
-                  },
-                ]}
-              />
-
-              {/* SVG Progress Ring */}
-              <Svg
-                width={ringSize}
-                height={ringSize}
-                style={{ transform: [{ rotate: "-90deg" }] }}
-              >
-                <Circle
-                  cx={ringSize / 2}
-                  cy={ringSize / 2}
-                  r={radiusVal}
-                  stroke={
-                    isDark
-                      ? "rgba(255, 255, 255, 0.12)"
-                      : "rgba(0, 0, 0, 0.08)"
-                  }
-                  strokeWidth={strokeWidth}
-                  fill="none"
-                />
-                <Circle
-                  cx={ringSize / 2}
-                  cy={ringSize / 2}
-                  r={radiusVal}
-                  stroke={effectiveColor}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </Svg>
-
-              {/* Centered Plus Icon inside the Progress Ring */}
-              <View
-                style={[
-                  styles.innerBadge,
-                  {
-                    backgroundColor: `${effectiveColor}24`,
-                    borderColor: `${effectiveColor}45`,
-                    borderWidth: 1,
-                  },
-                ]}
-              >
-                <Feather name="plus" size={16} color={effectiveColor} />
-              </View>
+              <Feather name="plus" size={15} color={effectiveColor} />
             </Pressable>
-          </>
-        ) : (
-          <>
-            {/* Non-Goal Category: Progress Ring with Category Visual on left, Plus button on right */}
-            <View style={styles.ringWrapper}>
-              <View
-                style={[
-                  styles.glowAura,
-                  {
-                    backgroundColor: effectiveColor,
-                    shadowColor: effectiveColor,
-                  },
-                ]}
-              />
-              <Svg
-                width={ringSize}
-                height={ringSize}
-                style={{ transform: [{ rotate: "-90deg" }] }}
-              >
-                <Circle
-                  cx={ringSize / 2}
-                  cy={ringSize / 2}
-                  r={radiusVal}
-                  stroke={
-                    isDark
-                      ? "rgba(255, 255, 255, 0.08)"
-                      : "rgba(0, 0, 0, 0.08)"
-                  }
-                  strokeWidth={strokeWidth}
-                  fill="none"
-                />
-                <Circle
-                  cx={ringSize / 2}
-                  cy={ringSize / 2}
-                  r={radiusVal}
-                  stroke={effectiveColor}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </Svg>
-              <View style={styles.innerBadge}>
-                <CategoryVisual
-                  categoryName={title}
-                  iconName={iconName}
-                  size={30}
-                  style={{ borderRadius: 15, overflow: "hidden" }}
-                />
-              </View>
-            </View>
-
-            <View style={styles.topRightCol}>
-              {onAddPress && (
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    onAddPress();
-                  }}
-                  hitSlop={8}
-                  style={[
-                    styles.quickAddBtn,
-                    {
-                      backgroundColor: `${effectiveColor}24`,
-                      borderColor: `${effectiveColor}40`,
-                    },
-                  ]}
-                >
-                  <Feather name="plus" size={15} color={effectiveColor} />
-                </Pressable>
-              )}
-            </View>
-          </>
-        )}
+          )}
+        </View>
       </View>
 
       {/* Name / Category Title */}
@@ -276,7 +361,7 @@ export function CategoryProgressCard({
         {title}
       </Text>
 
-      {/* Bottom Section: Primary Amount on Left, Countdown Badge on Bottom Right */}
+      {/* Bottom Section */}
       <View style={styles.bottomSection}>
         <View style={styles.amountTextContainer}>
           <Text
@@ -289,52 +374,11 @@ export function CategoryProgressCard({
             style={[styles.subAmount, { color: colors.fgMuted }]}
             numberOfLines={1}
           >
-            {isGoal
-              ? percentage >= 100
-                ? "Goal reached! 🎉"
-                : `/ ${money(remaining, currency)} left`
-              : amount > targetOrLimit && targetOrLimit > 0
-                ? `/ ${money(amount - targetOrLimit, currency)} over`
-                : `/ ${money(remaining, currency)} left`}
+            {amount > targetOrLimit && targetOrLimit > 0
+              ? `/ ${money(amount - targetOrLimit, currency)} over`
+              : `/ ${money(remaining, currency)} left`}
           </Text>
         </View>
-
-        {/* Bottom Right: Countdown Badge (Icon + Numeric value only) */}
-        {isGoal && daysLeftInfo ? (
-          <View
-            style={[
-              styles.countdownBadge,
-              {
-                backgroundColor: daysLeftInfo.isPast
-                  ? "rgba(239, 68, 68, 0.16)"
-                  : isDark
-                    ? "rgba(0, 0, 0, 0.55)"
-                    : "rgba(255, 255, 255, 0.90)",
-                borderColor: daysLeftInfo.isPast
-                  ? "rgba(239, 68, 68, 0.35)"
-                  : isDark
-                    ? "rgba(255, 255, 255, 0.14)"
-                    : "rgba(0, 0, 0, 0.10)",
-              },
-            ]}
-          >
-            <Feather
-              name="clock"
-              size={10.5}
-              color={daysLeftInfo.isPast ? "#EF4444" : colors.fg}
-            />
-            <Text
-              style={[
-                styles.countdownBadgeNumber,
-                {
-                  color: daysLeftInfo.isPast ? "#EF4444" : colors.fg,
-                },
-              ]}
-            >
-              {Math.abs(daysLeftInfo.days)}
-            </Text>
-          </View>
-        ) : null}
       </View>
     </Pressable>
   );
@@ -433,5 +477,100 @@ const styles = StyleSheet.create({
   subAmount: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
+  },
+  goalCard: {
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 13,
+    borderWidth: 1,
+    minHeight: 206,
+    justifyContent: "space-between",
+    overflow: "hidden",
+    position: "relative",
+  },
+  goalTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    height: 74,
+  },
+  goalArtworkContainer: {
+    width: 78,
+    height: 74,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  goalArtworkImage: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 14,
+  },
+  goalRingWrapper: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  goalRingCenter: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  goalRingPctText: {
+    fontSize: 13,
+    fontWeight: fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+  },
+  goalTitleText: {
+    fontSize: 15,
+    fontWeight: fontWeight.semibold,
+    marginTop: 8,
+  },
+  goalSavedAmountText: {
+    fontSize: 21,
+    fontWeight: fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.4,
+    marginTop: 2,
+  },
+  goalTargetDaysRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 2,
+  },
+  goalTargetText: {
+    fontSize: 12,
+    fontWeight: fontWeight.regular,
+    flex: 1,
+  },
+  goalDaysPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: radius.full,
+    alignSelf: "center",
+  },
+  goalDaysPillText: {
+    fontSize: 11,
+    fontWeight: fontWeight.semibold,
+    lineHeight: 14,
+  },
+  goalBottomTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: "hidden",
+    marginTop: 10,
+    width: "100%",
+  },
+  goalBottomFill: {
+    height: "100%",
+    borderRadius: 3,
   },
 });

@@ -1,6 +1,6 @@
+import { useColorScheme, Appearance as ReactAppearance } from 'react-native';
 import { darkTheme, lightTheme, type ThemeTokens } from '@/constants/theme';
 import { useFinance } from '@/context/FinanceContext';
-import { Appearance as ReactAppearance } from 'react-native';
 
 /**
  * Returns the theme tokens based on user's appearance setting.
@@ -8,12 +8,15 @@ import { Appearance as ReactAppearance } from 'react-native';
  */
 export function useColors(): ThemeTokens {
   const { settings } = useFinance();
+  const hookScheme = useColorScheme();
   const appearance = settings.appearance;
 
   if (appearance === 'light') return lightTheme;
   if (appearance === 'dark') return darkTheme;
 
   // System — follow device setting
-  const deviceColorScheme = ReactAppearance.getColorScheme();
-  return deviceColorScheme === 'light' ? lightTheme : darkTheme;
+  // Check reactive useColorScheme() first, falling back to Appearance.getColorScheme()
+  const systemScheme = hookScheme ?? ReactAppearance.getColorScheme();
+  // If explicitly light, return lightTheme; otherwise (dark or undefined), default to darkTheme
+  return systemScheme === 'light' ? lightTheme : darkTheme;
 }

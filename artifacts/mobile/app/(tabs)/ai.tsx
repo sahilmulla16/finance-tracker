@@ -13,10 +13,11 @@ import {
   Image,
   TextInput,
   Animated,
+  AccessibilityInfo,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Svg, { Path, Rect } from "react-native-svg";
 
@@ -160,18 +161,32 @@ import {
   AIMessage,
   AIMascotState,
   AIStructuredResponse,
+  AITransactionDraft,
 } from "@/services/ai/aiTypes";
+import { AITransactionVerificationCard } from "@/components/ai/AITransactionVerificationCard";
 import { computeFinancialAggregates } from "@/services/ai/financialDataAggregator";
 import {
   checkFinanceScope,
   processLocalZenoQuery,
 } from "@/services/ai/localZenoEngine";
+import { understandQuery, type ConversationContext, type ZenoIntent } from "@/services/ai/nluEngine";
+import {
+  ZenoThinkingLoader,
+  FadeUpEntrance,
+  useProgressiveWords,
+} from "@/components/ai/ZenoThinkingLoader";
+import {
+  loadZenoMemory,
+  resetZenoPersonalization,
+  type ZenoLocalMemory,
+} from "@/services/ai/aiMemory";
+import { BiometricService } from "@/services/biometricService";
 
 import { ZenoAgentMascot } from "@/components/ai/ZenoAgentMascot";
-import { AnimatedMascot } from "@/components/mascot/AnimatedMascot";
+// import AnimatedMascot replaced with MascotGuide
 import { Image as ExpoImage } from "expo-image";
 import { Asset } from "expo-asset";
-import { MASCOT_MAP } from "@/components/MascotGuide";
+import { MascotGuide, MASCOT_MAP } from "@/components/MascotGuide";
 import { preloadMascots } from "@/utils/mascotPreloader";
 
 const ZENO_AI_HERO_MASCOT = require("@/assets/images/Zeno-Mascot/Hello.webp");
@@ -182,6 +197,20 @@ import {
 import { AITransactionListData } from "@/services/ai/aiTypes";
 import { AIChatInput } from "@/components/ai/AIChatInput";
 import { QuickAddModal } from "@/components/QuickAddModal";
+import {
+  PillarStep,
+  loadPersistedMoneyArchitectState,
+} from "@/services/ai/moneyArchitectEngine";
+import { MoneyArchitectRecommendationCard } from "@/components/ai/MoneyArchitectRecommendationCard";
+import {
+  evaluateMoneyArchitectEligibility,
+  loadMoneyArchitectRecommendationState,
+  markMoneyArchitectRecommended,
+  snoozeMoneyArchitectRecommendation,
+  dismissMoneyArchitectRecommendation,
+  markMoneyArchitectReviewed,
+  type MoneyArchitectEligibilityResult,
+} from "@/services/ai/moneyArchitectAdvisor";
 import { Transaction } from "@/context/FinanceContext";
 
 const BUDGET_STORAGE_KEY = "@pocketflow/monthly_budget";
@@ -203,14 +232,19 @@ const SUGGESTION_CATEGORIES: SuggestionCategory[] = [
     icon: "star",
     questions: [
       {
-        label: "How much did I spend this month?",
-        query: "How much did I spend this month?",
-        subtitle: "Monthly stat overview",
+        label: "Build my money architecture",
+        query: "Build my money architecture",
+        subtitle: "Burn • Runway • Build • Play",
       },
       {
         label: "Where is my money going?",
         query: "Where is my money going?",
-        subtitle: "Category breakdown card",
+        subtitle: "4-pillar financial OS",
+      },
+      {
+        label: "How much did I spend this month?",
+        query: "How much did I spend this month?",
+        subtitle: "Monthly stat overview",
       },
       {
         label: "Compare with last month",
@@ -378,13 +412,16 @@ function FormattedMessageText({
   text,
   textColor,
   style,
+  animate = false,
 }: {
   text: string;
   textColor: string;
   style?: any;
+  animate?: boolean;
 }) {
   const colors = useColors();
-  const lines = text.split("\n");
+  const displayText = useProgressiveWords(text, animate);
+  const lines = displayText.split("\n");
 
   return (
     <View style={styles.formattedTextContainer}>
@@ -472,6 +509,9 @@ export default function AIScreen() {
     categories,
     accounts,
     settings,
+    savingsGoals,
+    recurringPayments,
+    addTransaction,
     setVoiceLoggingVisible,
   } = useFinance();
 
@@ -483,8 +523,56 @@ export default function AIScreen() {
   const [inputText, setInputText] = useState("");
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
+  const [conversationContext, setConversationContext] = useState<ConversationContext>({});
+  const [aiMemory, setAiMemory] = useState<ZenoLocalMemory | undefined>(undefined);
+  const [balancesUnlocked, setBalancesUnlocked] = useState(false);
+  const [thinkingStatusText, setThinkingStatusText] = useState("Thinking...");
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [latestAnimatedMsgId, setLatestAnimatedMsgId] = useState<string | null>(null);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState<AITransactionDraft | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [architectRec, setArchitectRec] =
+    useState<MoneyArchitectEligibilityResult | null>(null);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    void loadZenoMemory().then(setAiMemory);
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (loading || isThinking || activeDraftId) return;
+    let cancelled = false;
+    void (async () => {
+      const [recState, architectState] = await Promise.all([
+        loadMoneyArchitectRecommendationState(),
+        loadPersistedMoneyArchitectState(),
+      ]);
+      if (cancelled) return;
+      const eligibility = evaluateMoneyArchitectEligibility({
+        transactions,
+        recState,
+        architectState,
+      });
+      if (cancelled) return;
+      if (eligibility.kind !== "none") {
+        setArchitectRec(eligibility);
+        void markMoneyArchitectRecommended();
+      } else {
+        setArchitectRec(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, transactions, isThinking, activeDraftId]);
+
+  const params = useLocalSearchParams<{ query?: string; autoSubmit?: string }>();
+  const lastProcessedQueryRef = useRef<string | null>(null);
 
   const scrollViewRef = useRef<ScrollView>(null);
+  const isNearBottomRef = useRef(true);
   const bottomInputRef = useRef<TextInput>(null);
 
   // Mascot idle floating and breathing animation
@@ -493,7 +581,7 @@ export default function AIScreen() {
 
   // Preload mascot assets for instant rendering and zero layout shift
   useEffect(() => {
-    void preloadMascots(["welcome", "thinking", "okay", "sad", "no-money", "idle", "hii"]);
+    void preloadMascots(["welcome", "thinking", "okay", "sad", "no-money", "idle", "hii", "income-popup"]);
     try {
       const asset = Asset.fromModule(ZENO_AI_HERO_MASCOT);
       void asset.downloadAsync().then(() => {
@@ -558,9 +646,11 @@ export default function AIScreen() {
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
       () => {
         setKeyboardVisible(true);
-        setTimeout(() => {
-          scrollViewRef.current?.scrollToEnd({ animated: true });
-        }, 120);
+        if (isNearBottomRef.current) {
+          setTimeout(() => {
+            scrollViewRef.current?.scrollToEnd({ animated: true });
+          }, 120);
+        }
       },
     );
     const hideSub = Keyboard.addListener(
@@ -627,6 +717,8 @@ export default function AIScreen() {
     );
   }, [transactions, categories, accounts, settings, monthlyBudget]);
 
+  const isOutOfBudget = financialAggregates?.budgetPaceStatus === "over_budget";
+
   // Dynamic time-based greeting
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -648,6 +740,28 @@ export default function AIScreen() {
     const trimmed = queryText.trim();
     if (!trimmed || isThinking) return;
 
+    const preUnderstanding = understandQuery(trimmed, {
+      categories,
+      accounts,
+      goals: savingsGoals,
+      subscriptions: recurringPayments,
+      prevContext: conversationContext,
+      learnedMerchantAliases: aiMemory?.merchantAliases,
+      learnedAccountAliases: aiMemory?.accountAliases,
+    });
+    if (
+      preUnderstanding.intent === "money_architect" ||
+      trimmed.toLowerCase().includes("launch money architect")
+    ) {
+      const savedArchitect = await loadPersistedMoneyArchitectState();
+      if (!savedArchitect?.isCompleted) {
+        void haptics.low();
+        setInputText("");
+        router.push("/money-architect" as never);
+        return;
+      }
+    }
+
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
 
     // Append user message immediately
@@ -659,6 +773,11 @@ export default function AIScreen() {
     };
 
     setMessages((prev) => [...prev, userMsg]);
+
+    if (trimmed.toLowerCase().includes("launch money architect")) {
+      void haptics.low();
+      router.push("/money-architect" as never);
+    }
 
     setTimeout(() => {
       scrollViewRef.current?.scrollToEnd({ animated: true });
@@ -700,22 +819,123 @@ export default function AIScreen() {
     // 100% LOCAL FINANCIAL INTELLIGENCE ENGINE
     // Deterministic, private, instant, zero external API calls
     // ==========================================
+    const seq = ++requestSeqRef.current;
+    const nluPreview = understandQuery(trimmed, {
+      categories,
+      accounts,
+      goals: savingsGoals,
+      subscriptions: recurringPayments,
+      prevContext: conversationContext,
+    });
+
+    const getThinkingMeta = (intent: ZenoIntent): { statusText: string; minDurationMs: number } => {
+      if (intent === "greeting" || intent === "acknowledgement" || intent === "appreciation") {
+        return { statusText: "Thinking...", minDurationMs: 450 };
+      }
+      if (intent === "saving_goal_status") {
+        return { statusText: "Reviewing your savings progress...", minDurationMs: 1400 };
+      }
+      if (intent === "subscription_summary" || intent === "subscription_upcoming" || intent === "subscription_savings") {
+        return { statusText: "Checking your upcoming renewals...", minDurationMs: 1400 };
+      }
+      if (intent === "affordability" || intent === "affordability_prompt" || intent === "safe_to_spend") {
+        return { statusText: "Checking your available funds...", minDurationMs: 1600 };
+      }
+      if (intent === "cash_flow_forecast") {
+        return { statusText: "Analyzing your cash flow...", minDurationMs: 1650 };
+      }
+      if (
+        intent === "why_spending_increased" ||
+        intent === "spending_anomalies" ||
+        intent === "money_leaks" ||
+        intent === "budget_health" ||
+        intent === "mom_comparison"
+      ) {
+        return { statusText: "Analyzing your spending...", minDurationMs: 1500 };
+      }
+      if (intent === "recent_transactions" || intent === "show_context_transactions" || intent === "biggest_expenses") {
+        return { statusText: "Checking your transactions...", minDurationMs: 1100 };
+      }
+      if (intent === "unknown") {
+        return { statusText: "Thinking...", minDurationMs: 500 };
+      }
+      return { statusText: "Looking at your spending...", minDurationMs: 1150 };
+    };
+
+    if (nluPreview.intent === "confirm_pending_tx" && conversationContext.pendingDraft) {
+      await handleConfirmDraft(conversationContext.pendingDraft);
+      return;
+    }
+
+    const meta = getThinkingMeta(nluPreview.intent);
+    setThinkingStatusText(meta.statusText);
     setIsThinking(true);
     setMascotState("THINKING");
 
-    setTimeout(() => {
+    const startedAt = Date.now();
+
+    void (async () => {
       try {
-        const response: AIStructuredResponse = processLocalZenoQuery(trimmed, {
+        let response: AIStructuredResponse = processLocalZenoQuery(trimmed, {
           transactions,
           categories,
           accounts,
           settings,
           aggregates: financialAggregates,
           monthlyBudget,
+          savingsGoals,
+          recurringPayments,
+          conversationContext,
+          memory: aiMemory,
+          balancesUnlocked,
         });
 
+        if (response.requiresBiometricAuth) {
+          const authRes = await BiometricService.authenticateAsync({
+            promptMessage: "Verify your identity to view protected balances",
+          });
+          if (seq !== requestSeqRef.current) return;
+          if (authRes.success) {
+            setBalancesUnlocked(true);
+            response = processLocalZenoQuery(trimmed, {
+              transactions,
+              categories,
+              accounts,
+              settings,
+              aggregates: financialAggregates,
+              monthlyBudget,
+              savingsGoals,
+              recurringPayments,
+              conversationContext,
+              memory: aiMemory,
+              balancesUnlocked: true,
+            });
+          } else {
+            response = {
+              text: "Authentication cancelled. Protected balances remain hidden.",
+              mascotReaction: "IDLE",
+            };
+          }
+        }
+
+        const elapsed = Date.now() - startedAt;
+        const targetMin = reducedMotion ? 0 : meta.minDurationMs;
+        const remainingWait = Math.max(0, targetMin - elapsed);
+        if (remainingWait > 0) {
+          await new Promise((r) => setTimeout(r, remainingWait));
+        }
+        if (seq !== requestSeqRef.current) return;
+
+        if (response.updatedContext !== undefined) {
+          setConversationContext(response.updatedContext);
+        }
+        if (response.pendingDraft !== undefined) {
+          setActiveDraftId(response.pendingDraft ? response.pendingDraft.id : null);
+        }
+
+        const msgId = `zeno-${Date.now()}`;
         const agentMsg: AIMessage = {
-          id: `zeno-${Date.now()}`,
+          id: msgId,
           sender: "zeno",
           timestamp: new Date().toISOString(),
           text: response.text,
@@ -723,24 +943,166 @@ export default function AIScreen() {
           status: "done",
         };
 
+        setLatestAnimatedMsgId(msgId);
         setMessages((prev) => [...prev, agentMsg]);
         setMascotState(response.mascotReaction || "SUCCESS");
         void haptics.low();
       } catch (err) {
         console.warn("Local query processing error:", err);
       } finally {
-        setIsThinking(false);
-        setTimeout(() => {
-          scrollViewRef.current?.scrollToEnd({ animated: true });
-        }, 120);
+        if (seq === requestSeqRef.current) {
+          setIsThinking(false);
+          if (isNearBottomRef.current) {
+            setTimeout(() => {
+              scrollViewRef.current?.scrollToEnd({ animated: true });
+            }, 80);
+          }
+        }
       }
-    }, 180);
+    })();
+  };
+
+  // Handle auto-submitted or forwarded queries from Zeno Moments or deep links
+  useEffect(() => {
+    if (params.query && !loading && params.query !== lastProcessedQueryRef.current) {
+      lastProcessedQueryRef.current = params.query;
+      const q = decodeURIComponent(params.query);
+      if (params.autoSubmit === "true") {
+        const timer = setTimeout(() => {
+          void handleSubmitQuery(q, "suggested");
+        }, 150);
+        return () => clearTimeout(timer);
+      } else {
+        setInputText(q);
+      }
+    }
+  }, [params.query, params.autoSubmit, loading]);
+
+  const handleUpdateDraft = (updated: AITransactionDraft) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (!m.structured?.cards) return m;
+        const hasDraft = m.structured.cards.some(
+          (c) => c.type === "transaction_verification" && c.draft.id === updated.id,
+        );
+        if (!hasDraft) return m;
+        return {
+          ...m,
+          structured: {
+            ...m.structured,
+            cards: m.structured.cards.map((c) =>
+              c.type === "transaction_verification" && c.draft.id === updated.id
+                ? { ...c, draft: updated }
+                : c,
+            ),
+          },
+        };
+      }),
+    );
+    setConversationContext((prev) => ({ ...prev, pendingDraft: updated }));
+  };
+
+  const handleConfirmDraft = async (draft: AITransactionDraft) => {
+    if (isSavingDraft || draft.status !== "pending_verification" || !draft.accountId) return;
+    if (draft.amount <= 0) return;
+
+    setIsSavingDraft(true);
+    try {
+      const targetAcc = accounts.find((a) => a.id === draft.accountId);
+      const savedTx: any = await addTransaction({
+        type: draft.type,
+        amount: draft.amount,
+        description: draft.description,
+        category: draft.category,
+        categoryId: draft.categoryId,
+        accountId: draft.accountId,
+        date: draft.date,
+        time: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }),
+        notes: draft.notes,
+        skipCelebration: true,
+      });
+
+      const confirmedDraft: AITransactionDraft = {
+        ...draft,
+        status: "confirmed",
+        savedTransactionId: savedTx?.id,
+      };
+      handleUpdateDraft(confirmedDraft);
+      setActiveDraftId(null);
+      setConversationContext((prev) => ({ ...prev, pendingDraft: null }));
+
+      const sym = financialAggregates.currencySym;
+      const doneMsg: AIMessage = {
+        id: `zeno-tx-done-${Date.now()}`,
+        sender: "zeno",
+        timestamp: new Date().toISOString(),
+        text: `Done! I've recorded your ${sym}${draft.amount.toLocaleString()} ${draft.description} ${draft.type === "INCOME" ? "income" : "expense"}.`,
+        structured: {
+          text: `Done! I've recorded your ${sym}${draft.amount.toLocaleString()} ${draft.description} ${draft.type === "INCOME" ? "income" : "expense"}.`,
+          mascotReaction: "SUCCESS",
+        },
+        status: "done",
+      };
+      setMessages((prev) => [...prev, doneMsg]);
+      setMascotState("SUCCESS");
+    } catch (err: any) {
+      const failMsg: AIMessage = {
+        id: `zeno-tx-err-${Date.now()}`,
+        sender: "zeno",
+        timestamp: new Date().toISOString(),
+        text: err?.message || "Could not save the transaction. Your draft is still preserved so you can retry.",
+        status: "error",
+      };
+      setMessages((prev) => [...prev, failMsg]);
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  const handleCancelDraft = (draftId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (!m.structured?.cards) return m;
+        return {
+          ...m,
+          structured: {
+            ...m.structured,
+            cards: m.structured.cards.map((c) =>
+              c.type === "transaction_verification" && c.draft.id === draftId
+                ? { ...c, draft: { ...c.draft, status: "cancelled" as const } }
+                : c,
+            ),
+          },
+        };
+      }),
+    );
+    setActiveDraftId(null);
+    setConversationContext((prev) => ({ ...prev, pendingDraft: null }));
+    const cancelMsg: AIMessage = {
+      id: `zeno-tx-cancel-${Date.now()}`,
+      sender: "zeno",
+      timestamp: new Date().toISOString(),
+      text: "No problem! I haven't recorded anything.",
+      structured: { text: "No problem! I haven't recorded anything.", mascotReaction: "IDLE" },
+      status: "done",
+    };
+    setMessages((prev) => [...prev, cancelMsg]);
   };
 
   const handleClearChat = () => {
     void haptics.selection();
+    requestSeqRef.current += 1;
+    setIsThinking(false);
+    setActiveDraftId(null);
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setMessages([]);
+    setConversationContext({});
+    setBalancesUnlocked(false);
+    setLatestAnimatedMsgId(null);
     setMascotState("IDLE");
   };
 
@@ -829,12 +1191,20 @@ export default function AIScreen() {
         <ScrollView
           ref={scrollViewRef}
           style={styles.scrollFlex}
+          onScroll={({ nativeEvent }) => {
+            const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+            isNearBottomRef.current =
+              layoutMeasurement.height + contentOffset.y >= contentSize.height - 120;
+          }}
+          scrollEventThrottle={100}
           contentContainerStyle={[
             styles.scrollContent,
             !hasMessages && styles.scrollEmptyContent,
             {
               paddingHorizontal: CONTENT_PADDING,
-              paddingBottom: hasMessages ? 24 : 100,
+              paddingBottom: hasMessages
+                ? 16
+                : 84 + Math.max(insets.bottom, 12),
             },
           ]}
           showsVerticalScrollIndicator={false}
@@ -853,27 +1223,17 @@ export default function AIScreen() {
                 >
                   {`Hey ${userName}!`}
                 </Text>
-                <View style={styles.sparkleAccents}>
+                <View style={styles.sparkleAccents} pointerEvents="none">
                   <View
                     style={[
                       styles.sparkLine,
                       {
-                        backgroundColor: isDark ? "#B7FF63" : "#10B981",
-                        transform: [{ rotate: "-25deg" }],
-                        width: 6,
-                        height: 3,
-                      },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.sparkLine,
-                      {
-                        backgroundColor: isDark ? "#B7FF63" : "#10B981",
-                        transform: [{ rotate: "15deg" }],
+                        backgroundColor: colors.primary,
                         width: 9,
-                        height: 3,
-                        top: -5,
+                        height: 2.5,
+                        top: 2,
+                        left: 1,
+                        transform: [{ rotate: "-50deg" }],
                       },
                     ]}
                   />
@@ -881,10 +1241,25 @@ export default function AIScreen() {
                     style={[
                       styles.sparkLine,
                       {
-                        backgroundColor: isDark ? "#B7FF63" : "#10B981",
-                        transform: [{ rotate: "50deg" }],
-                        width: 6,
-                        height: 3,
+                        backgroundColor: colors.primary,
+                        width: 11,
+                        height: 2.5,
+                        top: 8,
+                        left: 4,
+                        transform: [{ rotate: "-18deg" }],
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.sparkLine,
+                      {
+                        backgroundColor: colors.primary,
+                        width: 8,
+                        height: 2.5,
+                        top: 15,
+                        left: 2,
+                        transform: [{ rotate: "16deg" }],
                       },
                     ]}
                   />
@@ -903,11 +1278,22 @@ export default function AIScreen() {
               {/* High-res Zeno Mascot holding ₹ coin (interactive living mascot with Reanimated worklet engine) */}
               {/* cachePolicy="memory-disk" enabled for instant off-thread texture decoding */}
               <View style={styles.heroMascotWrap}>
-                <AnimatedMascot
-                  size={150}
+                <MascotGuide
+                  mascot={
+                    mascotState === "THINKING"
+                      ? "thinking"
+                      : mascotState === "SUCCESS"
+                        ? "completed"
+                        : mascotState === "ERROR" ||
+                            mascotState === "NO_MONEY" ||
+                            mascotState === "OVER_BUDGET" ||
+                            (mascotState === "IDLE" && isOutOfBudget)
+                          ? "no-money"
+                          : "hello"
+                  }
+                  size={185}
                   floating
-                  interactive
-                  mood={mascotState === "THINKING" ? "thinking" : mascotState === "SUCCESS" ? "happy" : "idle"}
+                  glow={false}
                 />
               </View>
 
@@ -976,6 +1362,32 @@ export default function AIScreen() {
                   />
                 </Pressable>
               </View>
+
+
+              {architectRec &&
+              architectRec.kind !== "none" &&
+              !activeDraftId &&
+              !isThinking ? (
+                <MoneyArchitectRecommendationCard
+                  kind={architectRec.kind}
+                  trackingDays={architectRec.trackingDays}
+                  onBuildOrReview={() => {
+                    if (architectRec.kind === "monthly_review") {
+                      void markMoneyArchitectReviewed();
+                    }
+                    setArchitectRec(null);
+                    router.push("/money-architect" as never);
+                  }}
+                  onMaybeLater={() => {
+                    void snoozeMoneyArchitectRecommendation(7);
+                    setArchitectRec(null);
+                  }}
+                  onDismiss={() => {
+                    void dismissMoneyArchitectRecommendation();
+                    setArchitectRec(null);
+                  }}
+                />
+              ) : null}
 
               {/* Quick Action Cards (3 cards row with premium custom vector logos) */}
               <View style={styles.quickCardsRow}>
@@ -1226,20 +1638,37 @@ export default function AIScreen() {
                         <FormattedMessageText
                           text={msg.text}
                           textColor={colors.fg}
+                          animate={msg.id === latestAnimatedMsgId && !reducedMotion}
                         />
 
                         {/* Structured Visual Cards */}
                         {msg.structured?.cards &&
                           msg.structured.cards.map((card, cardIdx) => (
-                            <View
+                            <FadeUpEntrance
                               key={`${msg.id}-card-${cardIdx}`}
+                              animate={msg.id === latestAnimatedMsgId && !reducedMotion}
+                              delay={120 + cardIdx * 80}
+                            >
+                            <View
                               style={[
                                 styles.cardWrapper,
                                 cardIdx > 0 && { marginTop: spacing[3] },
                               ]}
                             >
-                              <AIResponseCardRenderer
-                                card={card}
+                              {card.type === "transaction_verification" ? (
+                                <AITransactionVerificationCard
+                                  draft={card.draft}
+                                  accounts={accounts}
+                                  currency={settings.currency}
+                                  isActiveDraft={card.draft.id === activeDraftId}
+                                  isSaving={isSavingDraft}
+                                  onEditDetails={(d) => setEditingDraft(d)}
+                                  onConfirm={handleConfirmDraft}
+                                  onCancel={handleCancelDraft}
+                                />
+                              ) : (
+                                <AIResponseCardRenderer
+                                  card={card}
                                 onPressCategory={(categoryName: string) => {
                                   void handleSubmitQuery(
                                     `Show my spending in ${categoryName}`,
@@ -1291,9 +1720,47 @@ export default function AIScreen() {
                                     },
                                   });
                                 }}
-                              />
+                                  onPressMoneyArchitect={() => {
+                                    void haptics.low();
+                                    router.push("/money-architect" as never);
+                                  }}
+                                />
+                              )}
                             </View>
+                            </FadeUpEntrance>
                           ))}
+
+                        {/* Actionable Navigation Buttons */}
+                        {msg.structured?.actions &&
+                          msg.structured.actions.length > 0 && (
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                              {msg.structured.actions.map((act, aIdx) => (
+                                <Pressable
+                                  key={aIdx}
+                                  onPress={() => {
+                                    void haptics.selection();
+                                    router.push(act.route as never);
+                                  }}
+                                  style={{
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 8,
+                                    borderRadius: 999,
+                                    backgroundColor: `${colors.primary}18`,
+                                    borderWidth: 1,
+                                    borderColor: `${colors.primary}40`,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 12, fontWeight: "600", color: colors.primary }}>
+                                    {act.label}
+                                  </Text>
+                                  <Feather name="arrow-up-right" size={13} color={colors.primary} />
+                                </Pressable>
+                              ))}
+                            </View>
+                          )}
 
                         {/* Follow-up chips */}
                         {msg.structured?.followUps &&
@@ -1318,11 +1785,11 @@ export default function AIScreen() {
                 );
               })}
 
-              {/* Thinking Indicator */}
+              {/* Thinking Indicator (Animates loader around existing Zeno mascot) */}
               {isThinking && (
                 <View style={styles.thinkingContainer}>
                   <View style={styles.zenoSenderRow}>
-                    <ZenoAgentMascot state="THINKING" mode="compact" />
+                    <ZenoAgentMascot state="THINKING" mode="compact" disableThinkingGlow />
                     <Text
                       style={[
                         styles.zenoSenderLabel,
@@ -1332,14 +1799,10 @@ export default function AIScreen() {
                       ZENO
                     </Text>
                   </View>
-                  <View style={styles.thinkingRow}>
-                    <PremiumLoader size="small" color={colors.primary} />
-                    <Text
-                      style={[styles.thinkingText, { color: colors.fgMuted }]}
-                    >
-                      Analyzing your finances...
-                    </Text>
-                  </View>
+                  <ZenoThinkingLoader
+                    statusText={thinkingStatusText}
+                    reducedMotion={reducedMotion}
+                  />
                 </View>
               )}
             </View>
@@ -1353,10 +1816,8 @@ export default function AIScreen() {
               styles.composerWrapper,
               {
                 paddingBottom: keyboardVisible
-                  ? 12
-                  : Platform.OS === "ios"
-                    ? 92
-                    : 88,
+                  ? 4
+                  : 60 + Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0) + 4,
                 backgroundColor: isDark ? colors.canvas : "#F4F7FB",
               },
             ]}
@@ -1383,6 +1844,45 @@ export default function AIScreen() {
           visible={!!selectedTx}
           editingTransaction={selectedTx}
           onClose={() => setSelectedTx(null)}
+        />
+      )}
+
+      {/* Existing Edit Transaction UI Modal for Pending AI Drafts */}
+      {editingDraft && (
+        <QuickAddModal
+          visible={!!editingDraft}
+          editingTransaction={{
+            id: editingDraft.id,
+            type: editingDraft.type,
+            amount: editingDraft.amount,
+            description: editingDraft.description,
+            category: editingDraft.category,
+            categoryId: editingDraft.categoryId,
+            accountId: editingDraft.accountId || undefined,
+            date: editingDraft.date,
+            time: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            }),
+            notes: editingDraft.notes,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          }}
+          onSaveDraft={(saved) => {
+            handleUpdateDraft({
+              ...editingDraft,
+              type: saved.type === "INCOME" ? "INCOME" : "EXPENSE",
+              amount: saved.amount,
+              description: saved.description,
+              category: saved.category || editingDraft.category,
+              categoryId: saved.categoryId,
+              accountId: saved.accountId || null,
+              date: saved.date,
+            });
+            setEditingDraft(null);
+          }}
+          onClose={() => setEditingDraft(null)}
         />
       )}
     </View>
@@ -1450,21 +1950,26 @@ const styles = StyleSheet.create({
   },
   welcomeHeadingRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "center",
+    maxWidth: "100%",
+    paddingHorizontal: spacing[2],
     marginTop: 4,
   },
   sparkleAccents: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    marginLeft: 6,
-    height: 24,
-    gap: 3,
+    position: "relative",
+    width: 20,
+    height: 20,
+    marginLeft: 2,
+    marginTop: -2,
+    flexShrink: 0,
   },
   sparkLine: {
+    position: "absolute",
     borderRadius: 2,
   },
   heroGreeting: {
+    flexShrink: 1,
     fontSize: 36,
     fontWeight: fontWeight.bold,
     textAlign: "center",
@@ -1514,6 +2019,50 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderCurve: "continuous",
+  },
+  architectHeroBanner: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    marginTop: 14,
+    marginBottom: 16,
+  },
+  architectHeroLeft: {
+    flex: 1,
+    paddingRight: 12,
+  },
+  architectHeroBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginBottom: 6,
+  },
+  architectHeroBadgeText: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    letterSpacing: 0.6,
+  },
+  architectHeroTitle: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.bold,
+    letterSpacing: -0.3,
+    marginBottom: 3,
+  },
+  architectHeroSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  architectHeroArrow: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
   },
   quickCardsRow: {
     flexDirection: "row",

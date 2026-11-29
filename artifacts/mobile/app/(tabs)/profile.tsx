@@ -21,11 +21,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 
 import { useFinance } from "@/context/FinanceContext";
+import { useAuth } from "@/context/AuthContext";
 import { useWalkthrough } from "@/context/WalkthroughContext";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
 import { QuickAddLogo, PremiumLoader } from "@/components/ui";
 import { ProfileScreenSkeleton } from "@/components/skeletons";
+import { SignOutModal } from "@/components/SignOutModal";
 import { saveProfileImage, getValidProfileImageUri } from "@/services/profileImageService";
 
 const APP_VERSION = "1.0.0";
@@ -151,12 +153,15 @@ export default function ProfileScreen() {
     resetOnboarding,
   } = useFinance();
   const { startWalkthroughManually } = useWalkthrough();
+  const { signOut: authSignOut, isGuest, isAuthenticated } = useAuth();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [pickingImage, setPickingImage] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [nameModalVisible, setNameModalVisible] = useState(false);
   const [tempName, setTempName] = useState(settings.profileName || "");
+  const [signOutModalVisible, setSignOutModalVisible] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   // Verify and refresh profile image reference
   React.useEffect(() => {
@@ -182,6 +187,21 @@ export default function ProfileScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     setNameModalVisible(false);
+  };
+
+  const handleConfirmSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await authSignOut();
+      await signOut();
+      setSignOutModalVisible(false);
+      router.replace("/(auth)/login" as never);
+    } catch (e) {
+      console.warn("Sign out error:", e);
+      setSignOutModalVisible(false);
+    } finally {
+      setIsSigningOut(false);
+    }
   };
 
   const displayName = settings.profileName?.trim() || "My Profile";
@@ -240,7 +260,7 @@ export default function ProfileScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: insets.top + spacing[5],
-          paddingBottom: 120,
+          paddingBottom: 100 + Math.max(insets.bottom, 16),
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -316,7 +336,11 @@ export default function ProfileScreen() {
               style={{ marginLeft: 6 }}
             />
           </Pressable>
-          {authState?.email ? (
+          {isGuest || authState?.isGuest || !isAuthenticated ? (
+            <Text style={[styles.profileEmail, { color: colors.fgMuted }]}>
+              Account Status: Guest
+            </Text>
+          ) : authState?.email ? (
             <Text style={[styles.profileEmail, { color: colors.fgMuted }]}>
               {authState.email}
             </Text>
@@ -332,6 +356,24 @@ export default function ProfileScreen() {
             ACCOUNT & PREFERENCES
           </Text>
           <View style={[styles.groupCard, { backgroundColor: colors.surface }]}>
+            <SettingsRow
+              icon="star"
+              iconColor="#34D399"
+              label="Upgrade to Zeno+"
+              subtitle="Auto Track, Financial Plan, AI Insights"
+              badge="PRO"
+              onPress={() => router.push("/paywall")}
+              showDivider={true}
+            />
+            <SettingsRow
+              icon="zap"
+              iconColor="#00D2FF"
+              label="Zeno+ Limited Offer"
+              subtitle="75% Off Annual Plan · ₹999/yr"
+              badge="75% OFF"
+              onPress={() => router.push("/offer")}
+              showDivider={true}
+            />
             <SettingsRow
               icon="credit-card"
               label="Accounts"
@@ -420,6 +462,15 @@ export default function ProfileScreen() {
               showDivider={true}
             />
             <SettingsRow
+              icon="zap"
+              iconColor={colors.primary}
+              label="Zeno Moments"
+              badge="Popups"
+              subtitle="Native floating popups, reactions & language settings"
+              onPress={() => router.push("/zeno-moments" as never)}
+              showDivider={true}
+            />
+            <SettingsRow
               icon="pie-chart"
               label="Budgets"
               subtitle="Monthly limits & category spending targets"
@@ -474,7 +525,41 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* Section 3: Privacy & Policy */}
+        {/* Section 4: Financial Safety */}
+        <View style={styles.group}>
+          <Text style={[styles.sectionTitle, { color: colors.fgSubtle }]}>
+            FINANCIAL SAFETY
+          </Text>
+          <View style={[styles.groupCard, { backgroundColor: colors.surface }]}>
+            <SettingsRow
+              icon="layers"
+              iconColor={colors.primary}
+              label="Money Architect"
+              subtitle="Build a personalized system for your money."
+              onPress={() => router.push("/money-architect" as never)}
+              showDivider={false}
+            />
+          </View>
+        </View>
+
+        {/* Section 5: Security & Privacy */}
+        <View style={styles.group}>
+          <Text style={[styles.sectionTitle, { color: colors.fgSubtle }]}>
+            SECURITY & PRIVACY
+          </Text>
+          <View style={[styles.groupCard, { backgroundColor: colors.surface }]}>
+            <SettingsRow
+              icon="shield"
+              iconColor={colors.primary}
+              label="Security & Privacy"
+              subtitle="Manage biometric protection"
+              onPress={() => router.push("/security-privacy" as never)}
+              showDivider={false}
+            />
+          </View>
+        </View>
+
+        {/* Section 5: Privacy & Policy */}
         <View style={styles.group}>
           <Text style={[styles.sectionTitle, { color: colors.fgSubtle }]}>
             PRIVACY & POLICY
@@ -510,38 +595,56 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* Sign Out / Connect Account */}
+        {/* Account Authentication Action: Sign Out for Authenticated Users, Sign In for Guest Users */}
         <View style={styles.group}>
-          {authState?.isAuthenticated ? (
+          {isGuest || authState?.isGuest || !isAuthenticated ? (
             <Pressable
               onPress={() => {
-                Alert.alert(
-                  "Sign Out",
-                  "Your financial records will safely remain on this device. You can sign back in anytime.",
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Sign Out",
-                      style: "destructive",
-                      onPress: async () => {
-                        await signOut();
-                        router.replace("/welcome" as never);
-                      },
-                    },
-                  ],
-                );
+                router.push("/(auth)/login");
+              }}
+              style={({ pressed }) => [
+                styles.signInBtn,
+                { backgroundColor: colors.surface },
+                pressed && { opacity: 0.8 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Sign In"
+            >
+              <Feather
+                name="log-in"
+                size={18}
+                color={colors.primary}
+                style={{ marginRight: 8 }}
+              />
+              <Text style={[styles.signInText, { color: colors.primary }]}>
+                Sign In
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setSignOutModalVisible(true);
               }}
               style={({ pressed }) => [
                 styles.signOutBtn,
                 { backgroundColor: colors.surface },
                 pressed && { opacity: 0.7 },
               ]}
+              accessibilityRole="button"
+              accessibilityLabel="Sign Out of Zeno"
             >
+              <Feather
+                name="log-out"
+                size={18}
+                color={colors.error}
+                style={{ marginRight: 8 }}
+              />
               <Text style={[styles.signOutText, { color: colors.error }]}>
                 Sign Out
               </Text>
             </Pressable>
-          ) : null}
+          )}
         </View>
       </ScrollView>
 
@@ -630,6 +733,14 @@ export default function ProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Sign Out Confirmation Modal */}
+      <SignOutModal
+        visible={signOutModalVisible}
+        onConfirm={handleConfirmSignOut}
+        onCancel={() => setSignOutModalVisible(false)}
+        isSigningOut={isSigningOut}
+      />
     </View>
   );
 }
@@ -768,11 +879,24 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
-  // Sign out
+  // Sign in / out
+  signInBtn: {
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  signInText: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.semibold,
+  },
   signOutBtn: {
     borderRadius: radius.lg,
     padding: spacing[4],
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
   },
   signOutText: {
     fontSize: fontSize.base,

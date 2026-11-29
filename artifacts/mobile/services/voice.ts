@@ -2,6 +2,7 @@ import { NativeEventEmitter, NativeModules, Platform, PermissionsAndroid } from 
 
 const { PocketflowVoice } = NativeModules;
 const voiceEmitter = PocketflowVoice ? new NativeEventEmitter(PocketflowVoice) : null;
+let webRecognitionInstance: any = null;
 
 export type VoiceState = "IDLE" | "LISTENING" | "PROCESSING" | "RESULT" | "ERROR";
 
@@ -47,6 +48,12 @@ export async function requestMicrophonePermission(): Promise<boolean> {
  * Checks if on-device speech recognition is available.
  */
 export async function isSpeechAvailable(): Promise<boolean> {
+  if (Platform.OS === "web" || (!PocketflowVoice && typeof window !== "undefined")) {
+    const SpeechRecognition =
+      typeof window !== "undefined" &&
+      ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+    return Boolean(SpeechRecognition);
+  }
   if (!PocketflowVoice) {
     return false;
   }
@@ -67,6 +74,70 @@ export async function startSpeechRecognition(
   // Clear any existing event subscriptions
   stopEventSubscriptions();
 
+  // Web Speech API fallback for web testing and browsers
+  if (Platform.OS === "web" || (!PocketflowVoice && typeof window !== "undefined")) {
+    const SpeechRecognition =
+      typeof window !== "undefined"
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+
+    if (SpeechRecognition) {
+      try {
+        if (webRecognitionInstance) {
+          try {
+            webRecognitionInstance.abort();
+          } catch {}
+          webRecognitionInstance = null;
+        }
+
+        const recognizer = new SpeechRecognition();
+        webRecognitionInstance = recognizer;
+        recognizer.continuous = true;
+        recognizer.interimResults = true;
+        recognizer.lang = locale || "en-IN";
+
+        recognizer.onstart = () => {
+          callbacks.onStart?.();
+          callbacks.onSpeaking?.();
+        };
+
+        recognizer.onresult = (event: any) => {
+          let interim = "";
+          let finalStr = "";
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            const chunk = event.results[i][0]?.transcript || "";
+            if (event.results[i].isFinal) {
+              finalStr += chunk;
+            } else {
+              interim += chunk;
+            }
+          }
+          if (interim) {
+            callbacks.onPartialResult?.(interim);
+          }
+          if (finalStr) {
+            callbacks.onResult?.(finalStr, [finalStr]);
+          }
+        };
+
+        recognizer.onerror = (event: any) => {
+          if (event.error === "no-speech") return;
+          callbacks.onError?.(event.error || "Web speech recognition error");
+        };
+
+        recognizer.onend = () => {
+          callbacks.onEnd?.();
+        };
+
+        recognizer.start();
+        return true;
+      } catch (err: any) {
+        callbacks.onError?.(err?.message || "Failed to start speech recognition.");
+        return false;
+      }
+    }
+  }
+
   const hasPermission = await requestMicrophonePermission();
   if (!hasPermission) {
     callbacks.onError?.("Microphone permission was denied. Please grant microphone access in settings.");
@@ -74,7 +145,7 @@ export async function startSpeechRecognition(
   }
 
   if (!PocketflowVoice) {
-    callbacks.onError?.("Native speech recognition module is not available in this environment.");
+    callbacks.onError?.("Speech recognition is not available in this environment.");
     return false;
   }
 
@@ -138,6 +209,12 @@ export async function startSpeechRecognition(
  * Stops listening and finalizes transcription.
  */
 export async function stopSpeechRecognition(): Promise<void> {
+  if (webRecognitionInstance) {
+    try {
+      webRecognitionInstance.stop();
+    } catch {}
+    webRecognitionInstance = null;
+  }
   if (PocketflowVoice) {
     try {
       await PocketflowVoice.stopSpeech();
@@ -152,6 +229,12 @@ export async function stopSpeechRecognition(): Promise<void> {
  */
 export async function cancelSpeechRecognition(): Promise<void> {
   stopEventSubscriptions();
+  if (webRecognitionInstance) {
+    try {
+      webRecognitionInstance.abort();
+    } catch {}
+    webRecognitionInstance = null;
+  }
   if (PocketflowVoice) {
     try {
       await PocketflowVoice.cancelSpeech();

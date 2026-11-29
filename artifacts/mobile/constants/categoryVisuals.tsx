@@ -8,37 +8,19 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
+import {
+  type CategoryVisualId,
+  VALID_CATEGORY_VISUAL_IDS,
+  CATEGORY_VISUAL_ID_SET,
+  isValidCategoryVisualId,
+} from "./categoryVisualIds";
 
-export type CategoryVisualId =
-  | "food"
-  | "groceries"
-  | "transport"
-  | "shopping"
-  | "bills"
-  | "health"
-  | "entertainment"
-  | "education"
-  | "travel"
-  | "fitness"
-  | "subscriptions"
-  | "salary"
-  | "investment"
-  | "freelance"
-  | "personal_care"
-  | "gifts"
-  | "rent"
-  | "deen"
-  | "fuel"
-  | "emi"
-  | "pets"
-  | "family"
-  | "savings"
-  | "taxes"
-  | "insurance"
-  | "gaming"
-  | "beauty"
-  | "cloud"
-  | "other";
+export {
+  type CategoryVisualId,
+  VALID_CATEGORY_VISUAL_IDS,
+  CATEGORY_VISUAL_ID_SET,
+  isValidCategoryVisualId,
+};
 
 export type CategoryVisualDefinition = {
   id: CategoryVisualId;

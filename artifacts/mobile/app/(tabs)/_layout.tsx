@@ -1,5 +1,6 @@
 import React from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
@@ -38,10 +39,19 @@ function NativeTabLayout() {
 
 function ClassicTabLayout() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { setVoiceLoggingVisible } = useFinance();
   const isIOS = Platform.OS === "ios";
   const isWeb = Platform.OS === "web";
   const isLongPressRef = React.useRef(false);
+
+  // Dynamic safe area calculation:
+  // On Android with 3-button navigation, insets.bottom is typically ~48px.
+  // With gesture navigation, insets.bottom is typically ~16-24px.
+  // On iOS, insets.bottom is ~34px.
+  // On web/desktop, insets.bottom is 0.
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
+  const tabHeight = 60 + bottomInset;
 
   return (
     <>
@@ -59,7 +69,8 @@ function ClassicTabLayout() {
             backgroundColor: "transparent",
             borderTopWidth: 0,
             elevation: 0,
-            height: 88,
+            height: tabHeight,
+            paddingBottom: bottomInset > 0 ? bottomInset : 8,
           },
           tabBarBackground: () =>
             isIOS ? (

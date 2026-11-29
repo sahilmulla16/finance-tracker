@@ -1,4 +1,5 @@
 import React from "react";
+import { Image } from "react-native";
 import Svg, {
   Circle,
   Defs,
@@ -9,6 +10,21 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
+
+// Node/test environment polyfill for binary asset requires
+if (typeof require !== "undefined" && (require as any).extensions) {
+  const req = require as any;
+  if (!req.extensions[".jpg"]) {
+    req.extensions[".jpg"] = (m: any, filename: string) => {
+      m.exports = filename;
+    };
+  }
+  if (!req.extensions[".webp"]) {
+    req.extensions[".webp"] = (m: any, filename: string) => {
+      m.exports = filename;
+    };
+  }
+}
 
 export type BankBrandId =
   | "hdfc"
@@ -52,15 +68,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#004C8F",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#004C8F" />
-        {/* HDFC Red cross blocks */}
-        <Rect x="8" y="20" width="32" height="8" fill="#ED1C24" rx="2" />
-        <Rect x="20" y="8" width="8" height="32" fill="#ED1C24" rx="2" />
-        {/* Central square */}
-        <Rect x="16" y="16" width="16" height="16" fill="#FFFFFF" rx="2" />
-        <Rect x="19" y="19" width="10" height="10" fill="#004C8F" rx="1.5" />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/hdfc.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -71,13 +83,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#0A3A82",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#0A3A82" />
-        {/* SBI Iconic Blue Roundel with Keyhole */}
-        <Circle cx="24" cy="24" r="16" fill="#00A3E0" />
-        <Circle cx="24" cy="21" r="7" fill="#0A3A82" />
-        <Rect x="21.5" y="21" width="5" height="16" fill="#0A3A82" />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/sbi.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -88,25 +98,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#85181A",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Defs>
-          <LinearGradient id="iciciGrad" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="#F37021" />
-            <Stop offset="1" stopColor="#85181A" />
-          </LinearGradient>
-        </Defs>
-        <Rect width="48" height="48" rx="10" fill="url(#iciciGrad)" />
-        {/* ICICI stylized i flame emblem */}
-        <Circle cx="24" cy="14" r="4.5" fill="#FFFFFF" />
-        <Path
-          d="M17 21 C22 20, 27 24, 25 35 C29 27, 28 23, 22 21 Z"
-          fill="#FFFFFF"
-        />
-        <Path
-          d="M21 23 C21 27, 25 35, 31 35 C28 32, 26 27, 25 23 Z"
-          fill="#FFB077"
-        />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/icici.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -117,12 +113,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#861F41",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#861F41" />
-        {/* Axis Bank Maroon Pyramid Chevron */}
-        <Polygon points="12,36 24,12 36,36 29,36 24,24 19,36" fill="#FFFFFF" />
-        <Polygon points="24,24 29,36 36,36" fill="#FF8BA7" />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/axis.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -150,19 +145,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#ED1C24",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#ED1C24" />
-        {/* Kotak Infinity Ribbon */}
-        <Path
-          d="M14 24 C14 18, 20 18, 24 24 C28 30, 34 30, 34 24 C34 18, 28 18, 24 24 C20 30, 14 30, 14 24 Z"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="4.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Circle cx="24" cy="24" r="2.5" fill="#003366" />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/kotak.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -215,16 +202,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#F26522",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#F26522" />
-        {/* Baroda Sun / Dual B Motif */}
-        <Circle cx="24" cy="24" r="14" fill="#FFFFFF" />
-        <Path
-          d="M18 17 C23 17, 26 19, 26 22 C26 24, 24 25, 22 25 C26 25, 29 27, 29 31 C29 34, 25 36, 20 36 L16 36 L16 17 Z"
-          fill="#F26522"
-        />
-        <Circle cx="31" cy="20" r="2.5" fill="#F26522" />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/baroda.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 
@@ -251,12 +233,11 @@ export const BANK_BRANDS: Record<BankBrandId, BankBrandDefinition> = {
     brandColor: "#004A97",
     badgeBg: "#FFFFFF",
     renderLogo: (size: number) => (
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <Rect width="48" height="48" rx="10" fill="#004A97" />
-        {/* Interlocking triangles */}
-        <Polygon points="14,16 26,34 38,16" fill="#FFCC00" />
-        <Polygon points="14,32 26,14 38,32" fill="#00A3E0" opacity={0.8} />
-      </Svg>
+      <Image
+        source={require("@/assets/logos/canara.webp")}
+        style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
+        resizeMode="contain"
+      />
     ),
   },
 

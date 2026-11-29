@@ -8,6 +8,8 @@ import {
   isUserOrAccountIdentifier,
   sanitizeNotificationText,
   DEFAULT_EXPENSE_NOTIF_TITLE,
+  DEFAULT_INCOME_NOTIF_TITLE,
+  getNotificationTitleForType,
   NOTIFICATION_BULLET,
 } from "../utils/notificationFormatter";
 
@@ -130,6 +132,10 @@ describe("Notification Text Formatting & Mojibake Eradication", () => {
 
   test("4. Notification title matches standard requirements", () => {
     assert.equal(DEFAULT_EXPENSE_NOTIF_TITLE, "Expense tracked successfully");
+    assert.equal(DEFAULT_INCOME_NOTIF_TITLE, "Income tracked successfully");
+    assert.equal(getNotificationTitleForType("EXPENSE"), "Expense tracked successfully");
+    assert.equal(getNotificationTitleForType("INCOME"), "Income tracked successfully");
+    assert.equal(getNotificationTitleForType(null), "Expense tracked successfully");
     assert.equal(NOTIFICATION_BULLET, " • ");
   });
 
@@ -209,7 +215,7 @@ describe("Native Android Kotlin Code Quality & Encoding Checks", () => {
     assert.ok(!upiContent.includes("â€¢"), "UpiNotificationListenerService must not contain corrupted â€¢");
     assert.ok(!upiContent.includes("â‚¹"), "UpiNotificationListenerService must not contain corrupted â‚¹");
 
-    // Verify NotificationTextFormatter defines clean constants
+    // Verify NotificationTextFormatter defines clean constants and income title helper
     assert.ok(
       formatterContent.includes('const val BULLET = " \\u2022 "'),
       "NotificationTextFormatter must use clean unicode bullet \\u2022"
@@ -218,6 +224,14 @@ describe("Native Android Kotlin Code Quality & Encoding Checks", () => {
       formatterContent.includes('const val DEFAULT_TITLE = "Expense tracked successfully"'),
       "NotificationTextFormatter must use 'Expense tracked successfully' default title"
     );
+    assert.ok(
+      formatterContent.includes('const val DEFAULT_INCOME_TITLE = "Income tracked successfully"'),
+      "NotificationTextFormatter must define DEFAULT_INCOME_TITLE = 'Income tracked successfully'"
+    );
+    assert.ok(
+      formatterContent.includes("fun getTitleForDirection"),
+      "NotificationTextFormatter must define getTitleForDirection helper"
+    );
 
     // Verify QuickAddActivity uses NotificationTextFormatter
     assert.ok(
@@ -225,12 +239,20 @@ describe("Native Android Kotlin Code Quality & Encoding Checks", () => {
       quickAddContent.includes("NotificationTextFormatter.DEFAULT_TITLE"),
       "QuickAddActivity must use NotificationTextFormatter"
     );
+    assert.ok(
+      quickAddContent.includes("NotificationTextFormatter.getTitleForDirection"),
+      "QuickAddActivity must use getTitleForDirection for dynamic income/expense notification title"
+    );
 
     // Verify UpiNotificationListenerService uses NotificationTextFormatter
     assert.ok(
       upiContent.includes("NotificationTextFormatter.formatNotificationBody") &&
       upiContent.includes("NotificationTextFormatter.DEFAULT_TITLE"),
       "UpiNotificationListenerService must use NotificationTextFormatter"
+    );
+    assert.ok(
+      upiContent.includes("NotificationTextFormatter.getTitleForDirection"),
+      "UpiNotificationListenerService must use getTitleForDirection for dynamic income/expense notification title"
     );
   });
 });

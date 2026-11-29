@@ -114,6 +114,9 @@ export default function InsightsScreen() {
   const insets = useSafeAreaInsets();
   const isDark = colors.canvas !== "#FFFFFF";
 
+  // Initial load state: only show skeleton on first open to prevent visual bleaching/stutter
+  const [initialLoading, setInitialLoading] = useState(true);
+
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [customBudget, setCustomBudget] = useState<number | null>(null);
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
@@ -126,29 +129,58 @@ export default function InsightsScreen() {
   const [categoryBudgets, setCategoryBudgets] = useState<CategoryBudgets>({});
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
 
-  // Load custom monthly budget and category budgets from storage
+  // Load custom monthly budget and category budgets from storage on first open
   useEffect(() => {
-    AsyncStorage.getItem(BUDGET_STORAGE_KEY).then((val) => {
-      if (val) {
-        const num = parseFloat(val);
-        if (!isNaN(num) && num > 0) {
-          setCustomBudget(num);
-        }
-      }
-    });
+    let isMounted = true;
+    const startTime = Date.now();
+    const MIN_SKELETON_TIME = 350;
 
-    AsyncStorage.getItem(CATEGORY_BUDGETS_STORAGE_KEY).then((val) => {
-      if (val) {
-        try {
-          const parsed = JSON.parse(val);
-          if (parsed && typeof parsed === "object") {
-            setCategoryBudgets(parsed);
+    const loadBudgets = async () => {
+      try {
+        const [savedBudget, savedCategoryBudgets] = await Promise.all([
+          AsyncStorage.getItem(BUDGET_STORAGE_KEY),
+          AsyncStorage.getItem(CATEGORY_BUDGETS_STORAGE_KEY),
+        ]);
+
+        if (!isMounted) return;
+
+        if (savedBudget) {
+          const num = parseFloat(savedBudget);
+          if (!isNaN(num) && num > 0) {
+            setCustomBudget(num);
           }
-        } catch {
-          // ignore corrupted data
+        }
+
+        if (savedCategoryBudgets) {
+          try {
+            const parsed = JSON.parse(savedCategoryBudgets);
+            if (parsed && typeof parsed === "object") {
+              setCategoryBudgets(parsed);
+            }
+          } catch {
+            // ignore corrupted data
+          }
+        }
+      } catch (err) {
+        console.warn("Error loading budget data:", err);
+      } finally {
+        if (isMounted) {
+          const elapsed = Date.now() - startTime;
+          const remainingDelay = Math.max(0, MIN_SKELETON_TIME - elapsed);
+          setTimeout(() => {
+            if (isMounted) {
+              setInitialLoading(false);
+            }
+          }, remainingDelay);
         }
       }
-    });
+    };
+
+    void loadBudgets();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const monthNames = [
@@ -406,7 +438,7 @@ export default function InsightsScreen() {
     void Haptics.selectionAsync();
   };
 
-  if (loading) {
+  if (loading || initialLoading) {
     return <BudgetsScreenSkeleton />;
   }
 
@@ -415,7 +447,7 @@ export default function InsightsScreen() {
       style={[styles.screen, { backgroundColor: colors.canvas }]}
       contentContainerStyle={{
         paddingTop: insets.top + spacing[5],
-        paddingBottom: 130,
+        paddingBottom: 100 + Math.max(insets.bottom, 16),
         paddingHorizontal: spacing[4],
       }}
       showsVerticalScrollIndicator={false}

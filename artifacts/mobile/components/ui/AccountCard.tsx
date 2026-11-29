@@ -293,11 +293,7 @@ export function AccountCard({
       style={[
         styles.cardGradient,
         {
-          borderColor: isDefault
-            ? theme.isLime
-              ? "rgba(7, 11, 6, 0.42)"
-              : "rgba(255, 255, 255, 0.42)"
-            : theme.borderColor,
+          borderColor: theme.borderColor,
           width,
           minHeight: height,
         },

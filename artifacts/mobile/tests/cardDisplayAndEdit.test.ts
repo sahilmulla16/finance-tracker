@@ -164,5 +164,52 @@ describe("Card Display and Editing in Accounts & Wallets", () => {
       "Lower footer input must have accessibility label for editing card last 4 digits",
     );
   });
+
+  test("6. Home My Wallet deck animations and swipe gestures are turned off to eliminate lag", () => {
+    const deckFile = path.resolve(__dirname, "../components/AnimatedCardDeck.tsx");
+    const deckContent = fs.readFileSync(deckFile, "utf-8");
+
+    // PanResponder and swipe gesture handlers must be removed from the deck
+    assert.ok(
+      !deckContent.includes("panResponder"),
+      "AnimatedCardDeck must not have PanResponder",
+    );
+    assert.ok(
+      !deckContent.includes("panHandlers"),
+      "AnimatedCardDeck must not attach panHandlers",
+    );
+    assert.ok(
+      !deckContent.includes("Animated.timing"),
+      "AnimatedCardDeck must not perform horizontal Animated.timing animations",
+    );
+    assert.ok(
+      !deckContent.includes("Animated.spring"),
+      "AnimatedCardDeck must not perform Animated.spring swipe animations",
+    );
+    assert.ok(
+      deckContent.includes("bringCardToFront"),
+      "AnimatedCardDeck must support instant bringCardToFront without animation lag",
+    );
+  });
+
+  test("7. Default account card does not apply additional prominent border, retaining only the tick badge", () => {
+    const cardContent = fs.readFileSync(accountCardFile, "utf-8");
+
+    // Must not apply conditional prominent border on isDefault for cardGradient
+    assert.ok(
+      !cardContent.includes("rgba(255, 255, 255, 0.42)") &&
+      !cardContent.includes("rgba(7, 11, 6, 0.42)"),
+      "AccountCard gradient must not apply prominent border for isDefault",
+    );
+    assert.ok(
+      cardContent.includes("borderColor: theme.borderColor"),
+      "AccountCard must use consistent theme.borderColor regardless of isDefault",
+    );
+    assert.ok(
+      cardContent.includes("defaultIndicatorBadge"),
+      "AccountCard must retain the tick badge for default card",
+    );
+  });
 });
+
 

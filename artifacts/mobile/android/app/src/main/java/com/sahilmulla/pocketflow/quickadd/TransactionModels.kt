@@ -19,7 +19,9 @@ data class QuickTransaction(
     val date: String,
     val time: String,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val subscriptionId: String? = null,
+    val occurrenceKey: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -35,6 +37,12 @@ data class QuickTransaction(
         put("time", time)
         put("createdAt", createdAt)
         put("updatedAt", updatedAt)
+        if (!subscriptionId.isNullOrBlank()) {
+            put("subscriptionId", subscriptionId)
+        }
+        if (!occurrenceKey.isNullOrBlank()) {
+            put("occurrenceKey", occurrenceKey)
+        }
     }
 
     companion object {
@@ -51,6 +59,16 @@ data class QuickTransaction(
         fun currentTime(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
     }
 }
+
+data class QuickRecurringPayment(
+    val id: String,
+    val name: String,
+    val amount: Double,
+    val frequency: String,
+    val status: String,
+    val nextDueDate: String?,
+    val accountId: String?
+)
 
 data class QuickAccount(
     val id: String,

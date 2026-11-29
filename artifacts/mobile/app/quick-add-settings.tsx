@@ -2,11 +2,13 @@ import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { AccessibilityDisclosureModal } from "@/components/AccessibilityDisclosureModal";
 import {
   Alert,
   AppState,
   AppStateStatus,
+  Dimensions,
   Linking,
   Modal,
   NativeModules,
@@ -23,7 +25,7 @@ import { Card } from "@/components/ui/Card";
 import { ListItem } from "@/components/ui/ListItem";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { Toggle } from "@/components/ui/Toggle";
-import { BankLogo, CategoryVisual } from "@/components/ui";
+import { BankLogo, BottomSheetModal, CategoryVisual } from "@/components/ui";
 import { radius, spacing } from "@/constants/tokens";
 import {
   useFinance,
@@ -83,6 +85,50 @@ export default function QuickAddSettingsScreen() {
   const [accountModalVisible, setAccountModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Demo video player for Accessibility Quick Add setup
+  const { width: screenWidth } = Dimensions.get("window");
+  const videoWidth = Math.min(screenWidth - 64, 270);
+  const videoHeight = Math.min(videoWidth * (16 / 9), 390);
+
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [videoError, setVideoError] = useState(false);
+  const videoViewRef = useRef<VideoView>(null);
+
+  const videoSource = require("@/assets/tut-vid/quick_add_tutorial.mp4");
+  const player = useVideoPlayer(videoSource, (p) => {
+    p.loop = true;
+    p.muted = true;
+    try {
+      p.play();
+    } catch {
+      // autoplay handled safely
+    }
+  });
+
+  useEffect(() => {
+    if (!player) return;
+    const sub = player.addListener("playingChange", ({ isPlaying: playing }) => {
+      setIsPlaying(playing);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [player]);
+
+  const togglePlayback = () => {
+    void Haptics.selectionAsync();
+    if (!player) return;
+    try {
+      if (isPlaying) {
+        player.pause();
+      } else {
+        player.play();
+      }
+    } catch {
+      // fallback
+    }
+  };
 
   const checkServiceEnabled = useCallback(async () => {
     if (Platform.OS !== "android") {
@@ -451,8 +497,8 @@ export default function QuickAddSettingsScreen() {
           />
         </Card>
 
-        {/* Visual Accessibility Step-by-Step Guide */}
-        <SectionHeader title="Accessibility Setup Guide" />
+        {/* Accessibility Setup Section */}
+        <SectionHeader title="Accessibility Setup" />
         <View
           style={[
             styles.visualGuideCard,
@@ -462,195 +508,87 @@ export default function QuickAddSettingsScreen() {
             },
           ]}
         >
-          <View style={styles.guideHeader}>
-            <View
-              style={[
-                styles.guideIconBadge,
-                { backgroundColor: `${colors.primary}20` },
-              ]}
-            >
-              <Feather name="shield" size={20} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.guideMainTitle, { color: colors.fg }]}>
-                How to Enable 2× Volume Down
-              </Text>
-              <Text style={[styles.guideSubtitle, { color: colors.fgMuted }]}>
-                Follow these 4 simple steps in Android Settings:
-              </Text>
-            </View>
-          </View>
-
-          {/* Step 1 */}
-          <View style={styles.stepCard}>
-            <View
-              style={[
-                styles.stepNumCircle,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text style={[styles.stepNumText, { color: colors.onPrimary }]}>
-                1
-              </Text>
-            </View>
-            <View style={styles.stepTextContainer}>
-              <Text style={[styles.stepTitle, { color: colors.fg }]}>
-                Click "Open Accessibility Settings" below
-              </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.fgMuted }]}>
-                Takes you directly into your phone's Accessibility menu.
-              </Text>
-            </View>
-          </View>
-
-          {/* Step 2 */}
-          <View style={styles.stepCard}>
-            <View
-              style={[
-                styles.stepNumCircle,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text style={[styles.stepNumText, { color: colors.onPrimary }]}>
-                2
-              </Text>
-            </View>
-            <View style={styles.stepTextContainer}>
-              <Text style={[styles.stepTitle, { color: colors.fg }]}>
-                Click on "Downloaded Apps" (or "Installed Services")
-              </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.fgMuted }]}>
-                Scroll down until you see the Downloaded section.
-              </Text>
-              {/* Simulated UI Row */}
-              <View
-                style={[
-                  styles.visualMockRow,
-                  {
-                    backgroundColor: colors.surfaceRecessed,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Feather name="folder" size={14} color={colors.primary} />
-                <Text
-                  style={[styles.visualMockText, { color: colors.fg, flex: 1 }]}
-                >
-                  Downloaded Apps / Installed Services
-                </Text>
+          {/* Quick Add Demo Video from Onboarding */}
+          <View
+            style={[
+              styles.videoFrameContainer,
+              {
+                width: videoWidth,
+                height: videoHeight,
+                backgroundColor: colors.isDark ? "#0A0D0B" : "#0A0F1D",
+                borderColor: colors.isDark
+                  ? "rgba(61, 220, 151, 0.30)"
+                  : "rgba(16, 28, 61, 0.18)",
+              },
+            ]}
+          >
+            {!videoError ? (
+              <VideoView
+                ref={videoViewRef}
+                style={styles.videoPlayerElement}
+                player={player}
+                allowsPictureInPicture={true}
+                startsPictureInPictureAutomatically={false}
+                contentFit="contain"
+                nativeControls={false}
+              />
+            ) : (
+              <View style={styles.fallbackPlayerCard}>
                 <Feather
-                  name="chevron-right"
-                  size={14}
-                  color={colors.fgSubtle}
+                  name="video"
+                  size={36}
+                  color={colors.primary}
+                  style={{ marginBottom: 10 }}
                 />
-              </View>
-            </View>
-          </View>
-
-          {/* Step 3 */}
-          <View style={styles.stepCard}>
-            <View
-              style={[
-                styles.stepNumCircle,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text style={[styles.stepNumText, { color: colors.onPrimary }]}>
-                3
-              </Text>
-            </View>
-            <View style={styles.stepTextContainer}>
-              <Text style={[styles.stepTitle, { color: colors.fg }]}>
-                Select "Zeno"
-              </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.fgMuted }]}>
-                Tap on Zeno in your downloaded apps list.
-              </Text>
-              {/* Simulated UI Row */}
-              <View
-                style={[
-                  styles.visualMockRow,
-                  {
-                    backgroundColor: colors.surfaceRecessed,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Feather name="zap" size={14} color={colors.primary} />
-                <Text
-                  style={[styles.visualMockText, { color: colors.fg, flex: 1 }]}
-                >
-                  Zeno
-                </Text>
-                <Text
-                  style={[styles.visualMockStatus, { color: colors.fgMuted }]}
-                >
-                  Off
-                </Text>
-                <Feather
-                  name="chevron-right"
-                  size={14}
-                  color={colors.fgSubtle}
-                />
-              </View>
-            </View>
-          </View>
-
-          {/* Step 4 */}
-          <View style={styles.stepCard}>
-            <View
-              style={[
-                styles.stepNumCircle,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text style={[styles.stepNumText, { color: colors.onPrimary }]}>
-                4
-              </Text>
-            </View>
-            <View style={styles.stepTextContainer}>
-              <Text style={[styles.stepTitle, { color: colors.fg }]}>
-                Turn it ON & Tap "Allow"
-              </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.fgMuted }]}>
-                Toggle the switch to ON and confirm by tapping "Allow".
-              </Text>
-              {/* Simulated UI Row */}
-              <View
-                style={[
-                  styles.visualMockRow,
-                  {
-                    backgroundColor: `${colors.primary}12`,
-                    borderColor: `${colors.primary}40`,
-                  },
-                ]}
-              >
                 <Text
                   style={[
-                    styles.visualMockText,
-                    { color: colors.primary, flex: 1 },
+                    styles.fallbackTitle,
+                    { color: colors.isDark ? "#FFFFFF" : "#101C3D" },
                   ]}
                 >
-                  Use Zeno
+                  Quick Add Demo
                 </Text>
-                <View
+                <Text
                   style={[
-                    styles.visualMockToggle,
-                    { backgroundColor: colors.primary },
+                    styles.fallbackSub,
+                    { color: colors.fgMuted },
                   ]}
                 >
-                  <View style={styles.visualMockToggleThumb} />
-                </View>
+                  Double-press Volume Down to capture an expense instantly.
+                </Text>
               </View>
-            </View>
+            )}
+
+            {/* Floating Play/Pause Control Overlay */}
+            <Pressable
+              onPress={togglePlayback}
+              style={({ pressed }) => [
+                styles.floatingPlayToggle,
+                {
+                  backgroundColor: colors.isDark
+                    ? "rgba(0, 0, 0, 0.55)"
+                    : "rgba(16, 28, 61, 0.65)",
+                },
+                pressed && { opacity: 0.8 },
+              ]}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? "Pause video" : "Play video"}
+            >
+              <Feather
+                name={isPlaying ? "pause" : "play"}
+                size={16}
+                color="#FFFFFF"
+              />
+            </Pressable>
           </View>
 
-          {/* Primary Action Button */}
+          {/* Primary Action Button (Below Video & Compact) */}
           <Pressable
             style={[styles.guideActionBtn, { backgroundColor: colors.primary }]}
             onPress={handleOpenAccessibilityPress}
           >
-            <Feather name="external-link" size={16} color={colors.onPrimary} />
+            <Feather name="external-link" size={14} color={colors.onPrimary} />
             <Text
               style={[styles.guideActionBtnText, { color: colors.onPrimary }]}
             >
@@ -676,20 +614,18 @@ export default function QuickAddSettingsScreen() {
       </ScrollView>
 
       {/* Account Picker Modal */}
-      <Modal
+      <BottomSheetModal
         visible={accountModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAccountModalVisible(false)}
+        onClose={() => setAccountModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[
+          styles.pickerModal,
+          {
+            backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom + 16, 24),
+          },
+        ]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setAccountModalVisible(false)}
-          />
-          <View
-            style={[styles.pickerModal, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.handle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -746,25 +682,21 @@ export default function QuickAddSettingsScreen() {
                 );
               })}
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </BottomSheetModal>
 
       {/* Category Picker Modal */}
-      <Modal
+      <BottomSheetModal
         visible={categoryModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCategoryModalVisible(false)}
+        onClose={() => setCategoryModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[
+          styles.pickerModal,
+          {
+            backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom + 16, 24),
+          },
+        ]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setCategoryModalVisible(false)}
-          />
-          <View
-            style={[styles.pickerModal, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.handle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -872,9 +804,7 @@ export default function QuickAddSettingsScreen() {
                   );
                 })}
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </BottomSheetModal>
 
       {/* Prominent Accessibility Disclosure Modal */}
       <AccessibilityDisclosureModal
@@ -954,100 +884,63 @@ const styles = StyleSheet.create({
     marginBottom: spacing[4],
     gap: spacing[3],
   },
-  guideHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[3],
-    marginBottom: spacing[2],
-  },
-  guideIconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  guideMainTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  guideSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  stepCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing[3],
-    paddingVertical: spacing[2],
-  },
-  stepNumCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 2,
-  },
-  stepNumText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  stepTextContainer: {
-    flex: 1,
-    gap: 2,
-  },
-  stepTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  stepSubtitle: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  visualMockRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    marginTop: 6,
-    gap: spacing[2],
-  },
-  visualMockText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  visualMockStatus: {
-    fontSize: 12,
-  },
-  visualMockToggle: {
-    width: 36,
-    height: 20,
-    borderRadius: 10,
-    justifyContent: "center",
-    alignItems: "flex-end",
-    paddingHorizontal: 2,
-  },
-  visualMockToggleThumb: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#FFFFFF",
-  },
   guideActionBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing[2],
-    height: 46,
-    borderRadius: radius.lg,
+    height: 38,
+    paddingHorizontal: spacing[4],
+    borderRadius: radius.full,
+    alignSelf: "center",
     marginTop: spacing[2],
   },
   guideActionBtnText: {
-    fontSize: 14,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  videoFrameContainer: {
+    borderRadius: radius.xl,
+    overflow: "hidden",
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    marginTop: spacing[2],
+    position: "relative",
+  },
+  videoPlayerElement: {
+    width: "100%",
+    height: "100%",
+  },
+  floatingPlayToggle: {
+    position: "absolute",
+    bottom: spacing[3],
+    right: spacing[3],
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 3,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+  },
+  fallbackPlayerCard: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing[4],
+  },
+  fallbackTitle: {
+    fontSize: 15,
     fontWeight: "700",
+    marginBottom: 4,
+  },
+  fallbackSub: {
+    fontSize: 12,
+    textAlign: "center",
   },
   saveButton: {
     flexDirection: "row",

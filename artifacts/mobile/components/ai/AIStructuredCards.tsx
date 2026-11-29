@@ -22,6 +22,8 @@ import { radius, spacing, fontSize, fontWeight } from "@/constants/tokens";
 import { haptics } from "@/utils/haptics";
 import { resolveCategoryVisual } from "@/utils/categoryResolver";
 import { CategoryVisual } from "@/components/ui/CategoryVisual";
+import { MerchantLogo } from "@/components/ui/MerchantLogo";
+import { MascotGuide } from "@/components/MascotGuide";
 import {
   AIStatCardData,
   AICategoryBreakdownData,
@@ -30,6 +32,7 @@ import {
   AITransactionListData,
   AIAffordabilityData,
   AIAccountBalanceData,
+  AIMoneyArchitectCardData,
   AIFollowUp,
   AIStructuredCard,
 } from "@/services/ai/aiTypes";
@@ -834,6 +837,29 @@ export function BudgetHealthCard({
           </Text>
         </View>
       </View>
+
+      {/* Out of Budget Warning with No-Money Mascot */}
+      {data.paceStatus === "over_budget" && (
+        <View
+          style={[
+            styles.outOfBudgetBanner,
+            {
+              backgroundColor: `${colors.error}12`,
+              borderColor: `${colors.error}30`,
+            },
+          ]}
+        >
+          <MascotGuide mascot="no-money" size={54} floating={false} glow={false} />
+          <View style={{ flex: 1, marginLeft: spacing[3] }}>
+            <Text style={[styles.outOfBudgetTitle, { color: colors.error }]}>
+              Budget Exceeded
+            </Text>
+            <Text style={[styles.outOfBudgetSubtitle, { color: colors.fgMuted }]}>
+              {data.verdict || "You have exceeded your monthly spending limit."}
+            </Text>
+          </View>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -1244,14 +1270,12 @@ export function TransactionListCard({
               ]}
             >
               <View style={styles.modularItemLeft}>
-                {/* Vertical colored indicator bar from reference */}
-                <View
-                  style={[
-                    styles.verticalIndicatorBar,
-                    { backgroundColor: barColor },
-                  ]}
+                <MerchantLogo
+                  description={tx.description}
+                  category={tx.category}
+                  size="small"
                 />
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, marginLeft: spacing[2] }}>
                   <Text
                     style={[styles.modularItemName, { color: colors.fg }]}
                     numberOfLines={1}
@@ -1412,6 +1436,253 @@ export function FollowUpChips({
   );
 }
 
+// ─── 8B. Money Architect Card ────────────────────────────────────────────────
+export function MoneyArchitectCard({
+  data,
+  onLaunch,
+}: {
+  data: AIMoneyArchitectCardData;
+  onLaunch?: () => void;
+}) {
+  const colors = useColors();
+  const isDark = colors.isDark;
+
+  return (
+    <View
+      style={[
+        styles.widgetCard,
+        {
+          backgroundColor: isDark ? "#141816" : "#FFFFFF",
+          borderColor: isDark ? "rgba(183, 255, 99, 0.25)" : "rgba(16, 185, 129, 0.25)",
+        },
+      ]}
+    >
+      {/* Top Header */}
+      <View style={styles.architectCardHeader}>
+        <View style={styles.architectBadgeRow}>
+          <View
+            style={[
+              styles.architectTagPill,
+              {
+                backgroundColor: isDark ? "rgba(183, 255, 99, 0.12)" : "rgba(16, 185, 129, 0.12)",
+                borderColor: isDark ? "rgba(183, 255, 99, 0.3)" : "rgba(16, 185, 129, 0.3)",
+              },
+            ]}
+          >
+            <Feather
+              name="layers"
+              size={12}
+              color={isDark ? "#B7FF63" : "#059669"}
+              style={{ marginRight: 4 }}
+            />
+            <Text
+              style={[
+                styles.architectTagText,
+                { color: isDark ? "#B7FF63" : "#059669" },
+              ]}
+            >
+              MONEY ARCHITECT
+            </Text>
+          </View>
+          {Boolean(data.isCompleted) && (
+            <View style={styles.architectStatusBadge}>
+              <Feather name="check-circle" size={12} color="#10B981" />
+              <Text style={styles.architectStatusText}>Configured</Text>
+            </View>
+          )}
+        </View>
+
+        <Text
+          style={[
+            styles.architectTitle,
+            { color: isDark ? "#FFFFFF" : "#0F1E36" },
+          ]}
+        >
+          {data.title}
+        </Text>
+        <Text
+          style={[
+            styles.architectSubtitle,
+            { color: isDark ? "#94A3B8" : "#64748B" },
+          ]}
+        >
+          {data.subtitle}
+        </Text>
+      </View>
+
+      {/* 4 Pillars Grid (2x2) */}
+      <View style={styles.architectGrid}>
+        {/* Pillar 1: Burn */}
+        <View
+          style={[
+            styles.architectPillarTile,
+            {
+              backgroundColor: isDark ? "#1B221E" : "#F8FAFC",
+              borderColor: isDark ? "#28342C" : "#E2E8F0",
+            },
+          ]}
+        >
+          <View style={styles.architectPillarTop}>
+            <Text style={styles.architectPillarEmoji}>🔥</Text>
+            <Text style={styles.architectPillarLabel}>BURN</Text>
+          </View>
+          <Text
+            style={[
+              styles.architectPillarValue,
+              { color: isDark ? "#FFFFFF" : "#0F1E36" },
+            ]}
+            numberOfLines={1}
+          >
+            {data.burnAmount}
+          </Text>
+          <Text style={styles.architectPillarDesc}>Monthly Cost</Text>
+        </View>
+
+        {/* Pillar 2: Runway */}
+        <View
+          style={[
+            styles.architectPillarTile,
+            {
+              backgroundColor: isDark ? "#1B221E" : "#F8FAFC",
+              borderColor: isDark ? "#28342C" : "#E2E8F0",
+            },
+          ]}
+        >
+          <View style={styles.architectPillarTop}>
+            <Text style={styles.architectPillarEmoji}>🛡️</Text>
+            <Text style={styles.architectPillarLabel}>RUNWAY</Text>
+          </View>
+          <Text
+            style={[
+              styles.architectPillarValue,
+              { color: isDark ? "#FFFFFF" : "#0F1E36" },
+            ]}
+            numberOfLines={1}
+          >
+            {`${data.runwayMonths} mo`}
+          </Text>
+          <Text style={styles.architectPillarDesc}>Safety Net</Text>
+        </View>
+
+        {/* Pillar 3: Build */}
+        <View
+          style={[
+            styles.architectPillarTile,
+            {
+              backgroundColor: isDark ? "#1B221E" : "#F8FAFC",
+              borderColor: isDark ? "#28342C" : "#E2E8F0",
+            },
+          ]}
+        >
+          <View style={styles.architectPillarTop}>
+            <Text style={styles.architectPillarEmoji}>🚀</Text>
+            <Text style={styles.architectPillarLabel}>BUILD</Text>
+          </View>
+          <Text
+            style={[
+              styles.architectPillarValue,
+              { color: isDark ? "#B7FF63" : "#059669" },
+            ]}
+            numberOfLines={1}
+          >
+            {data.surplusAmount}
+          </Text>
+          <Text style={styles.architectPillarDesc}>Wealth Gap</Text>
+        </View>
+
+        {/* Pillar 4: Play */}
+        <View
+          style={[
+            styles.architectPillarTile,
+            {
+              backgroundColor: isDark ? "#1B221E" : "#F8FAFC",
+              borderColor: isDark ? "#28342C" : "#E2E8F0",
+            },
+          ]}
+        >
+          <View style={styles.architectPillarTop}>
+            <Text style={styles.architectPillarEmoji}>🌴</Text>
+            <Text style={styles.architectPillarLabel}>PLAY</Text>
+          </View>
+          <Text
+            style={[
+              styles.architectPillarValue,
+              { color: isDark ? "#A78BFA" : "#7C3AED" },
+            ]}
+            numberOfLines={1}
+          >
+            {data.playAmount}
+          </Text>
+          <Text style={styles.architectPillarDesc}>Guilt-Free</Text>
+        </View>
+      </View>
+
+      {/* Status Note if provided */}
+      {Boolean(data.statusText) && (
+        <View
+          style={[
+            styles.architectStatusRow,
+            {
+              backgroundColor: isDark ? "rgba(255, 255, 255, 0.04)" : "#F1F5F9",
+            },
+          ]}
+        >
+          <Feather
+            name="info"
+            size={12}
+            color={isDark ? "#94A3B8" : "#64748B"}
+          />
+          <Text
+            style={[
+              styles.architectStatusNote,
+              { color: isDark ? "#94A3B8" : "#64748B" },
+            ]}
+          >
+            {data.statusText}
+          </Text>
+        </View>
+      )}
+
+      {/* Primary Action Button */}
+      <Pressable
+        onPress={() => {
+          void haptics.selection();
+          onLaunch?.();
+        }}
+        style={({ pressed }) => [
+          styles.architectLaunchButton,
+          {
+            backgroundColor: isDark ? "#B7FF63" : "#10B981",
+            opacity: pressed ? 0.85 : 1,
+            transform: [{ scale: pressed ? 0.98 : 1 }],
+          },
+        ]}
+      >
+        <Feather
+          name="sliders"
+          size={16}
+          color={isDark ? "#0D110E" : "#FFFFFF"}
+          style={{ marginRight: 6 }}
+        />
+        <Text
+          style={[
+            styles.architectLaunchButtonText,
+            { color: isDark ? "#0D110E" : "#FFFFFF" },
+          ]}
+        >
+          {data.isCompleted ? "Review Money Architecture" : "Launch Money Architect"}
+        </Text>
+        <Feather
+          name="arrow-right"
+          size={16}
+          color={isDark ? "#0D110E" : "#FFFFFF"}
+          style={{ marginLeft: 6 }}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
 // ─── Dynamic Card Switcher ───────────────────────────────────────────────────
 export function AIResponseCardRenderer({
   card,
@@ -1419,12 +1690,14 @@ export function AIResponseCardRenderer({
   onPressBudget,
   onPressTransaction,
   onViewAllTransactions,
+  onPressMoneyArchitect,
 }: {
   card: AIStructuredCard;
   onPressCategory?: (categoryName: string) => void;
   onPressBudget?: () => void;
   onPressTransaction?: (tx: any) => void;
   onViewAllTransactions?: (data: AITransactionListData) => void;
+  onPressMoneyArchitect?: () => void;
 }) {
   switch (card.type) {
     case "stat":
@@ -1449,6 +1722,13 @@ export function AIResponseCardRenderer({
           onViewAllTransactions={onViewAllTransactions}
         />
       );
+    case "money_architect":
+      return (
+        <MoneyArchitectCard
+          data={card}
+          onLaunch={onPressMoneyArchitect}
+        />
+      );
     default:
       return null;
   }
@@ -1458,6 +1738,23 @@ export const AIStructuredCardRenderer = AIResponseCardRenderer;
 
 // ─── STYLES: Apple HIG, Glassmorphism, Minimal & Clean Layout ────────────────
 const styles = StyleSheet.create({
+  outOfBudgetBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: spacing[3],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    marginTop: spacing[3],
+  },
+  outOfBudgetTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+    marginBottom: 2,
+  },
+  outOfBudgetSubtitle: {
+    fontSize: fontSize.xs,
+    lineHeight: 16,
+  },
   widgetCard: {
     padding: spacing[4],
     borderRadius: 26,
@@ -1969,5 +2266,119 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
+  },
+
+  // ─── Money Architect Card Styles ──────────────────────────────────────────
+  architectCardHeader: {
+    marginBottom: spacing[3],
+  },
+  architectBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: spacing[2],
+  },
+  architectTagPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing[2],
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  architectTagText: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    letterSpacing: 0.5,
+  },
+  architectStatusBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  architectStatusText: {
+    fontSize: 11,
+    fontWeight: fontWeight.semibold,
+    color: "#10B981",
+  },
+  architectTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    letterSpacing: -0.3,
+    marginBottom: 2,
+  },
+  architectSubtitle: {
+    fontSize: fontSize.xs,
+    lineHeight: 16,
+  },
+  architectGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing[2],
+    marginVertical: spacing[2],
+  },
+  architectPillarTile: {
+    width: "48.5%",
+    padding: spacing[3],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  architectPillarTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 4,
+  },
+  architectPillarEmoji: {
+    fontSize: 14,
+  },
+  architectPillarLabel: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    color: "#94A3B8",
+    letterSpacing: 0.4,
+  },
+  architectPillarValue: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+  },
+  architectPillarDesc: {
+    fontSize: 11,
+    color: "#64748B",
+    marginTop: 2,
+  },
+  architectStatusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    marginTop: spacing[1],
+    marginBottom: spacing[2],
+  },
+  architectStatusNote: {
+    fontSize: 11,
+    flex: 1,
+  },
+  architectLaunchButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 44,
+    borderRadius: radius.full,
+    marginTop: spacing[2],
+    // subtle button elevation
+    shadowColor: "#10B981",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  architectLaunchButtonText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+    letterSpacing: -0.2,
   },
 });

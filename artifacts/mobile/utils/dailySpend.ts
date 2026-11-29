@@ -479,6 +479,23 @@ export function isCurrentPeriodActive(dateStr: string, period: SpendingPeriod, t
   }
 }
 
+// ─── Analytics Summary Cache (LRU) ──────────────────────────────────
+const ANALYTICS_CACHE = new Map<string, SpendingAnalyticsSummary>();
+const MAX_ANALYTICS_CACHE_SIZE = 30;
+// Arrays are replaced by every financial mutation and native hydration.
+// Weak keys avoid retaining old histories solely to assign cache identities.
+const DATASET_IDS = new WeakMap<object, number>();
+let nextDatasetId = 1;
+function datasetId(value: object): number {
+  let id = DATASET_IDS.get(value);
+  if (id === undefined) { id = nextDatasetId++; DATASET_IDS.set(value, id); }
+  return id;
+}
+
+export function clearSpendingAnalyticsCache(): void {
+  ANALYTICS_CACHE.clear();
+}
+
 // ─── Multi-Period Analytics Core ───────────────────────────────────
 
 export function calculateSpendingAnalytics(params: {
@@ -490,6 +507,14 @@ export function calculateSpendingAnalytics(params: {
 }): SpendingAnalyticsSummary {
   const { transactions, accounts, selectedDate, period } = params;
   const todayDate = params.todayDate || formatLocalDate(new Date());
+
+  const cacheKey = JSON.stringify([period, selectedDate, todayDate, datasetId(transactions), datasetId(accounts)]);
+  const cached = ANALYTICS_CACHE.get(cacheKey);
+  if (cached) {
+    ANALYTICS_CACHE.delete(cacheKey);
+    ANALYTICS_CACHE.set(cacheKey, cached);
+    return cached;
+  }
 
   const isCurrent = isCurrentPeriodActive(selectedDate, period, todayDate);
   const canNavigateForward = !isCurrent;
@@ -830,7 +855,7 @@ export function calculateSpendingAnalytics(params: {
     }
   }
 
-  return {
+  const result: SpendingAnalyticsSummary = {
     period,
     selectedDate,
     periodRangeLabel,
@@ -855,6 +880,14 @@ export function calculateSpendingAnalytics(params: {
     topMerchant,
     periodTransactions,
   };
+
+  if (ANALYTICS_CACHE.size >= MAX_ANALYTICS_CACHE_SIZE) {
+    const firstKey = ANALYTICS_CACHE.keys().next().value;
+    if (firstKey) ANALYTICS_CACHE.delete(firstKey);
+  }
+  ANALYTICS_CACHE.set(cacheKey, result);
+
+  return result;
 }
 
 /**

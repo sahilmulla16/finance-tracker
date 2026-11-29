@@ -32,6 +32,10 @@ import { AccessibilityDisclosureModal } from "@/components/AccessibilityDisclosu
 import { NotificationOnboardingStep } from "@/components/onboarding/NotificationOnboardingStep";
 import { QuickAddOnboardingStep } from "@/components/onboarding/QuickAddOnboardingStep";
 import { SmartAutoTrackOnboardingStep } from "@/components/onboarding/SmartAutoTrackOnboardingStep";
+import { SpendingInsightsOnboardingStep } from "@/components/onboarding/SpendingInsightsOnboardingStep";
+import { PrivacyVaultOnboardingStep } from "@/components/onboarding/PrivacyVaultOnboardingStep";
+import { OnboardingLoadingScreen } from "@/components/onboarding/OnboardingLoadingScreen";
+import { AnimatedOnboardingHeadline } from "@/components/onboarding/AnimatedOnboardingHeadline";
 import {
   TutorialVideoModal,
   TutorialFeature,
@@ -80,18 +84,25 @@ export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const isDark = colors.isDark;
-  const { completeOnboarding, updateSettings, updateQuickAddSettings, settings } =
-    useFinance();
+  const {
+    completeOnboarding,
+    updateSettings,
+    updateQuickAddSettings,
+    settings,
+  } = useFinance();
 
-  // Master onboarding step state (0 to 6):
-  // 0 (Screen 1 of 7): Welcome hero ("Take control of your money.")
-  // 1 (Screen 2 of 7): User name setup ("What can we call you?")
-  // 2 (Screen 3 of 7): Notifications ("Stay on top of your money.")
-  // 3 (Screen 4 of 7): Quick Add ("Add an expense in seconds.")
-  // 4 (Screen 5 of 7): Smart Auto-Track ("Your expenses, tracked smarter.")
-  // 5 (Screen 6 of 7): Your basic setup (Currency & Account)
-  // 6 (Screen 7 of 7): You're all set! (Launch Zeno)
+  // Master onboarding step state (0 to 8):
+  // 0 (Screen 1 of 9): Welcome hero ("Take control of your money.")
+  // 1 (Screen 2 of 9): User name setup ("What can we call you?")
+  // 2 (Screen 3 of 9): Notifications ("Stay on top of your money.")
+  // 3 (Screen 4 of 9): Quick Add ("Add expenses in seconds.")
+  // 4 (Screen 5 of 9): Smart Auto-Track ("Your expenses, tracked smarter.")
+  // 5 (Screen 6 of 9): Spending Insights ("Know where your money goes.")
+  // 6 (Screen 7 of 9): Privacy & Offline Vault ("Your money. Your privacy.")
+  // 7 (Screen 8 of 9): Your basic setup (Currency & Account)
+  // 8 (Screen 9 of 9): You're all set! (Launch Zeno with 1.5s Progressive Loader)
   const [currentStep, setCurrentStep] = useState(0);
+  const [showLoadingScreen, setShowLoadingScreen] = useState(false);
 
   // Form states
   const [name, setName] = useState(settings.profileName || "");
@@ -113,9 +124,8 @@ export default function WelcomeScreen() {
     "checking" | "enabled" | "disabled"
   >("checking");
   const [disclosureVisible, setDisclosureVisible] = useState(false);
-  const [tutorialFeature, setTutorialFeature] = useState<TutorialFeature | null>(
-    null,
-  );
+  const [tutorialFeature, setTutorialFeature] =
+    useState<TutorialFeature | null>(null);
 
   // Preload step mascots so transitions are instantaneous with zero flicker
   useEffect(() => {
@@ -127,6 +137,8 @@ export default function WelcomeScreen() {
       "winking",
       "checklist",
       "completed",
+      "privacy",
+      "insights",
     ]);
   }, []);
 
@@ -224,10 +236,10 @@ export default function WelcomeScreen() {
     }
   };
 
-  // Top-Right Skip > handler (Screens 2 through 6)
+  // Top-Right Skip > handler (Screens 2 through 8, indices 1 through 7)
   const handleTopSkip = () => {
     void Haptics.selectionAsync();
-    if (currentStep < 6) {
+    if (currentStep < 8) {
       animateToStep(currentStep + 1);
     }
   };
@@ -242,23 +254,27 @@ export default function WelcomeScreen() {
     setTutorialFeature("quick_add");
   };
 
-  // Step 5: Final Complete
-  const handleFinishOnboarding = async () => {
-    if (isCompleting) return;
-    setIsCompleting(true);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  // Launch Zeno button press on Screen 9 of 9 (triggers 1.5-second Progressive Loader)
+  const handleLaunchZenoPress = () => {
+    void Haptics.selectionAsync();
+    setShowLoadingScreen(true);
+  };
 
-    try {
-      await completeOnboarding({
-        currency: selectedCurrency,
-        defaultAccountType: selectedAccountType,
-      });
-      router.replace("/(tabs)");
-    } catch {
-      router.replace("/(tabs)");
-    } finally {
-      setIsCompleting(false);
+  const handlePerformRealInitialization = async () => {
+    // 1. Confirm and persist user name
+    const trimmed = name.trim();
+    if (trimmed) {
+      await updateSettings({ profileName: trimmed });
     }
+  };
+
+  const handleLaunchComplete = async () => {
+    // 2. Complete onboarding with confirmed currency & default account
+    await completeOnboarding({
+      currency: selectedCurrency,
+      defaultAccountType: selectedAccountType,
+    });
+    router.replace("/(tabs)");
   };
 
   const selectedCurrencyObj =
@@ -302,11 +318,11 @@ export default function WelcomeScreen() {
         </View>
 
         {/* Minimal Progress Dots */}
-        <OnboardingProgress currentStep={currentStep} totalSteps={7} />
+        <OnboardingProgress currentStep={currentStep} totalSteps={9} />
 
-        {/* Right Slot: Skip > (visible on screens 2 through 6, hidden on 1 and 7) */}
+        {/* Right Slot: Skip > (visible on screens 2 through 8, hidden on 1 and 9) */}
         <View style={styles.topSlotRight}>
-          {currentStep > 0 && currentStep < 6 ? (
+          {currentStep > 0 && currentStep < 8 ? (
             <Pressable
               onPress={handleTopSkip}
               style={({ pressed }) => [
@@ -357,18 +373,21 @@ export default function WelcomeScreen() {
             <View style={styles.stepContent}>
               {/* Mascot Container */}
               <View style={styles.mascotArea}>
-                <MascotGuide mascot="welcome" size={200} floating animated interactive />
+                <MascotGuide mascot="welcome" size={200} floating glow />
               </View>
 
               {/* Typography */}
               <View style={styles.textArea}>
-                <Text style={[styles.headline, { color: colors.fg }]}>
-                  Take control of your money.
-                </Text>
-                <Text style={[styles.supportingText, { color: colors.fgMuted }]}>
-                  A private, offline-first personal finance tracker that works
-                  instantly without syncing accounts to the cloud.
-                </Text>
+                <AnimatedOnboardingHeadline
+                  text="Take control of your money."
+                  description="Your Personal Finance Companion. built around your privacy."
+                  style={[styles.headline, { color: colors.fg }]}
+                  descriptionStyle={[
+                    styles.supportingText,
+                    { color: colors.fgMuted },
+                  ]}
+                  active={currentStep === 0}
+                />
               </View>
 
               {/* Bottom Actions */}
@@ -401,7 +420,9 @@ export default function WelcomeScreen() {
                   />
                 </Pressable>
 
-                <Text style={[styles.legalNoticeText, { color: colors.fgMuted }]}>
+                <Text
+                  style={[styles.legalNoticeText, { color: colors.fgMuted }]}
+                >
                   By continuing, you agree to our{" "}
                   <Text
                     style={[styles.legalLink, { color: colors.primary }]}
@@ -432,8 +453,18 @@ export default function WelcomeScreen() {
             ]}
           >
             <View style={styles.stepContent}>
-              <View style={styles.mascotArea}>
-                <MascotGuide mascot="thinking" size={180} floating glow />
+              <View
+                style={[
+                  styles.mascotArea,
+                  keyboardVisible && { height: 110, marginVertical: 0 },
+                ]}
+              >
+                <MascotGuide
+                  mascot="thinking"
+                  size={keyboardVisible ? 100 : 180}
+                  floating
+                  glow
+                />
               </View>
 
               {/* Name text field positioned below mascot and above headline text */}
@@ -478,13 +509,16 @@ export default function WelcomeScreen() {
               </View>
 
               <View style={styles.textArea}>
-                <Text style={[styles.headline, { color: colors.fg }]}>
-                  What can we call you?
-                </Text>
-                <Text style={[styles.supportingText, { color: colors.fgMuted }]}>
-                  We'll personalize your greeting and financial reports. You can
-                  always change this later.
-                </Text>
+                <AnimatedOnboardingHeadline
+                  text="What can we call you?"
+                  description="We'll personalize your greeting and financial reports. You can always change this later."
+                  style={[styles.headline, { color: colors.fg }]}
+                  descriptionStyle={[
+                    styles.supportingText,
+                    { color: colors.fgMuted },
+                  ]}
+                  active={currentStep === 1}
+                />
               </View>
 
               <View style={styles.bottomCtaArea}>
@@ -544,6 +578,7 @@ export default function WelcomeScreen() {
             <NotificationOnboardingStep
               onContinue={() => animateToStep(3)}
               onSkip={() => animateToStep(3)}
+              active={currentStep === 2}
             />
           </View>
 
@@ -562,11 +597,12 @@ export default function WelcomeScreen() {
               onOpenAccessibilityDisclosure={handleEnableQuickAdd}
               onOpenTutorial={() => setTutorialFeature("quick_add")}
               a11yEnabled={a11yStatus === "enabled"}
+              active={currentStep === 3}
             />
           </View>
 
           {/* ------------------------------------------- */}
-          {/* STEP 4: SMART AUTO-TRACK (5 OF 7)           */}
+          {/* STEP 4: SMART AUTO-TRACK (5 OF 9)           */}
           {/* ------------------------------------------- */}
           <View
             style={[
@@ -578,11 +614,43 @@ export default function WelcomeScreen() {
               onContinue={() => animateToStep(5)}
               onSkip={() => animateToStep(5)}
               onOpenTutorial={() => setTutorialFeature("smart_track")}
+              active={currentStep === 4}
             />
           </View>
 
           {/* ------------------------------------------- */}
-          {/* STEP 5: YOUR BASIC SETUP (CURRENCY & ACCT)  */}
+          {/* STEP 5: SPENDING INSIGHTS (6 OF 9) — NEW    */}
+          {/* ------------------------------------------- */}
+          <View
+            style={[
+              styles.carouselPage,
+              { paddingBottom: insets.bottom + spacing[4] },
+            ]}
+          >
+            <SpendingInsightsOnboardingStep
+              onContinue={() => animateToStep(6)}
+              active={currentStep === 5}
+            />
+          </View>
+
+          {/* ------------------------------------------- */}
+          {/* STEP 6: PRIVACY & OFFLINE VAULT (7 OF 9) — NEW */}
+          {/* ------------------------------------------- */}
+          <View
+            style={[
+              styles.carouselPage,
+              { paddingBottom: insets.bottom + spacing[4] },
+            ]}
+          >
+            <PrivacyVaultOnboardingStep
+              onContinue={() => animateToStep(7)}
+              onSkip={() => animateToStep(7)}
+              active={currentStep === 6}
+            />
+          </View>
+
+          {/* ------------------------------------------- */}
+          {/* STEP 7: YOUR BASIC SETUP (CURRENCY & ACCT)  */}
           {/* ------------------------------------------- */}
           <View
             style={[
@@ -596,13 +664,16 @@ export default function WelcomeScreen() {
               </View>
 
               <View style={styles.textArea}>
-                <Text style={[styles.headline, { color: colors.fg }]}>
-                  Your basic setup.
-                </Text>
-                <Text style={[styles.supportingText, { color: colors.fgMuted }]}>
-                  Pick your primary currency and default payment account. You can
-                  add more anytime.
-                </Text>
+                <AnimatedOnboardingHeadline
+                  text="Your basic setup."
+                  description="Pick your primary currency and default payment account. You can add more anytime."
+                  style={[styles.headline, { color: colors.fg }]}
+                  descriptionStyle={[
+                    styles.supportingText,
+                    { color: colors.fgMuted },
+                  ]}
+                  active={currentStep === 7}
+                />
               </View>
 
               {/* Premium Configuration Cards */}
@@ -651,7 +722,10 @@ export default function WelcomeScreen() {
                       {selectedCurrencyObj.label}
                     </Text>
                     <Text
-                      style={[styles.selectorSubtext, { color: colors.fgMuted }]}
+                      style={[
+                        styles.selectorSubtext,
+                        { color: colors.fgMuted },
+                      ]}
                     >
                       Used for transactions & budget limits
                     </Text>
@@ -713,7 +787,10 @@ export default function WelcomeScreen() {
                       {selectedAccountObj.label}
                     </Text>
                     <Text
-                      style={[styles.selectorSubtext, { color: colors.fgMuted }]}
+                      style={[
+                        styles.selectorSubtext,
+                        { color: colors.fgMuted },
+                      ]}
                     >
                       {selectedAccountObj.description}
                     </Text>
@@ -739,7 +816,7 @@ export default function WelcomeScreen() {
                 <Pressable
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    animateToStep(6);
+                    animateToStep(8);
                   }}
                   style={({ pressed }) => [
                     styles.primaryPillBtn,
@@ -768,7 +845,7 @@ export default function WelcomeScreen() {
           </View>
 
           {/* ------------------------------------------- */}
-          {/* STEP 6: ALL SET & LAUNCH ZENO               */}
+          {/* STEP 8: ALL SET & LAUNCH ZENO (9 OF 9)      */}
           {/* ------------------------------------------- */}
           <View
             style={[
@@ -782,20 +859,23 @@ export default function WelcomeScreen() {
               </View>
 
               <View style={styles.textArea}>
-                <Text style={[styles.headline, { color: colors.fg }]}>
-                  You're all set!
-                </Text>
-                <Text style={[styles.supportingText, { color: colors.fgMuted }]}>
-                  Your offline vault is ready. Let's start tracking your financial
-                  freedom with Zeno.
-                </Text>
+                <AnimatedOnboardingHeadline
+                  text="You're all set!"
+                  description="Your offline vault is ready. Let's start tracking your financial freedom with Zeno."
+                  style={[styles.headline, { color: colors.fg }]}
+                  descriptionStyle={[
+                    styles.supportingText,
+                    { color: colors.fgMuted },
+                  ]}
+                  active={currentStep === 8}
+                />
               </View>
 
               {/* Launch CTA */}
               <View style={styles.bottomCtaArea}>
                 <Pressable
-                  onPress={handleFinishOnboarding}
-                  disabled={isCompleting}
+                  onPress={handleLaunchZenoPress}
+                  disabled={showLoadingScreen}
                   style={({ pressed }) => [
                     styles.primaryPillBtn,
                     { backgroundColor: colors.primary },
@@ -810,7 +890,7 @@ export default function WelcomeScreen() {
                       { color: colors.onPrimary },
                     ]}
                   >
-                    {isCompleting ? "Setting Up..." : "Launch Zeno"}
+                    {showLoadingScreen ? "Setting Up..." : "Launch Zeno"}
                   </Text>
                   <Feather
                     name="arrow-right"
@@ -852,6 +932,13 @@ export default function WelcomeScreen() {
           }}
         />
       )}
+
+      {/* 1.5-Second Progressive Initialization Loader */}
+      <OnboardingLoadingScreen
+        visible={showLoadingScreen}
+        onInitialize={handlePerformRealInitialization}
+        onComplete={handleLaunchComplete}
+      />
 
       {/* Currency Selection Sheet */}
       <Modal
@@ -1086,21 +1173,22 @@ const styles = StyleSheet.create({
   },
   carouselTrack: {
     flexDirection: "row",
-    width: SCREEN_WIDTH * 7,
-    flex: 1,
+    width: SCREEN_WIDTH * 9,
+    height: "100%",
   },
   carouselPage: {
     width: SCREEN_WIDTH,
-    flex: 1,
+    height: "100%",
+    flexShrink: 0,
+    flexGrow: 0,
     paddingHorizontal: spacing[5],
   },
   stepContent: {
     flex: 1,
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: spacing[1],
-    marginBottom: spacing[2],
-    paddingVertical: spacing[3],
+    paddingTop: spacing[1],
+    paddingBottom: spacing[1],
   },
   mascotArea: {
     width: "100%",
@@ -1121,23 +1209,24 @@ const styles = StyleSheet.create({
     marginBottom: spacing[3],
   },
   headline: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: "800",
     textAlign: "center",
-    letterSpacing: -0.6,
-    lineHeight: 38,
+    letterSpacing: -0.5,
+    lineHeight: 34,
     marginBottom: spacing[2],
   },
   supportingText: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14.5,
+    lineHeight: 21,
     textAlign: "center",
-    paddingHorizontal: spacing[4],
+    paddingHorizontal: spacing[2],
     maxWidth: 320,
+    alignSelf: "center",
   },
   inputSection: {
     width: "100%",
-    maxWidth: 360,
+    maxWidth: 340,
     marginBottom: spacing[4],
   },
   nameInputContainer: {
@@ -1279,7 +1368,7 @@ const styles = StyleSheet.create({
   /* Step 4: Basic Setup Cards */
   setupCardContainer: {
     width: "100%",
-    maxWidth: 360,
+    maxWidth: 340,
     gap: spacing[3],
     marginBottom: spacing[3],
   },
@@ -1332,21 +1421,23 @@ const styles = StyleSheet.create({
 
   bottomCtaArea: {
     width: "100%",
-    maxWidth: 360,
+    maxWidth: 340,
+    alignSelf: "center",
     alignItems: "center",
-    gap: spacing[2] + 2,
+    gap: spacing[2],
+    paddingBottom: spacing[1],
   },
   primaryPillBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     width: "100%",
-    height: 54,
+    height: 52,
     borderRadius: radius.full,
     gap: spacing[2],
   },
   primaryPillBtnText: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: "800",
     letterSpacing: -0.2,
   },

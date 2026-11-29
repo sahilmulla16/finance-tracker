@@ -36,6 +36,54 @@ describe("Smart Auto Track — Income vs Expense & Counterparty Extraction", () 
     assert.equal(parsed?.merchantCategory, "Other Income");
   });
 
+  test("Accurately parses and classifies 'Rahul Sharma sent you ₹500' as INCOME", () => {
+    const rawText = "Rahul Sharma sent you ₹500";
+    const classification = classifyTransaction(rawText);
+    assert.equal(classification.direction, "INCOME", "Should be classified as INCOME, never EXPENSE");
+
+    const parsed = parseUniversalSms(rawText, "PAYTM");
+    assert.ok(parsed, "Parsed transaction should not be null");
+    assert.equal(parsed?.direction, "INCOME");
+    assert.equal(parsed?.amount, 500);
+    assert.equal(parsed?.counterparty, "Rahul Sharma");
+    assert.equal(parsed?.payerName, "Rahul Sharma");
+  });
+
+  test("Accurately parses and classifies 'Sent you Rs 500' as INCOME", () => {
+    const rawText = "Sent you Rs 500 via PhonePe";
+    const classification = classifyTransaction(rawText);
+    assert.equal(classification.direction, "INCOME", "'Sent you' must be classified as INCOME");
+
+    const parsed = parseUniversalSms(rawText, "PHONEPE");
+    assert.ok(parsed, "Parsed transaction should not be null");
+    assert.equal(parsed?.direction, "INCOME");
+    assert.equal(parsed?.amount, 500);
+  });
+
+  test("Accurately parses and classifies 'Payment received: ₹1,000 from Client' as INCOME", () => {
+    const rawText = "Payment received: ₹1,000 from Client";
+    const classification = classifyTransaction(rawText);
+    assert.equal(classification.direction, "INCOME", "'Payment received' must be classified as INCOME");
+
+    const parsed = parseUniversalSms(rawText, "HDFCBK");
+    assert.ok(parsed, "Parsed transaction should not be null");
+    assert.equal(parsed?.direction, "INCOME");
+    assert.equal(parsed?.amount, 1000);
+    assert.equal(parsed?.counterparty, "Client");
+  });
+
+  test("Accurately parses and classifies 'credited by Rs 500 by transfer from Rahul' as INCOME", () => {
+    const rawText = "A/c *1234 credited by Rs. 500 on 22-Nov-26 by transfer from Rahul";
+    const classification = classifyTransaction(rawText);
+    assert.equal(classification.direction, "INCOME", "'credited by ... by transfer from' must be classified as INCOME");
+
+    const parsed = parseUniversalSms(rawText, "HDFCBK");
+    assert.ok(parsed, "Parsed transaction should not be null");
+    assert.equal(parsed?.direction, "INCOME");
+    assert.equal(parsed?.amount, 500);
+    assert.equal(parsed?.counterparty, "Rahul");
+  });
+
   test("Accurately classifies salary credit as INCOME with Salary category", () => {
     const rawSms = "INR 85,000.00 credited to your A/c XX1234 on 01-Nov towards Salary for Oct from ACME CORP.";
     const parsed = parseUniversalSms(rawSms, "ICICIB");

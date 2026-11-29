@@ -29,55 +29,60 @@ export function BudgetsScreenSkeleton() {
         styles.container,
         {
           backgroundColor: colors.canvas,
-          paddingTop: insets.top + spacing[2],
+          paddingTop: insets.top + spacing[5],
         },
       ]}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: 100 + Math.max(insets.bottom, 16),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* 1. Header */}
         <View style={styles.headerRow}>
-          <SkeletonText width={170} height={28} />
-          <Skeleton width={100} height={36} borderRadius={radius.full} />
+          <View style={{ flex: 1, marginRight: spacing[2] }}>
+            <SkeletonText width={110} height={26} style={{ marginBottom: 6 }} />
+            <SkeletonText width={190} height={13} />
+          </View>
+          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+            <Skeleton width={112} height={36} borderRadius={radius.full} />
+            <Skeleton width={36} height={36} borderRadius={18} />
+          </View>
         </View>
 
         {/* 2. Month Selector Pill */}
         <View style={styles.monthPillRow}>
-          <Skeleton width={150} height={34} borderRadius={radius.full} />
+          <Skeleton width={180} height={38} borderRadius={radius.full} />
         </View>
 
-        {/* 3. Monthly Budget Hero Card with Circular Ring */}
+        {/* 3. Monthly Budget Hero Card with Segmented Ring */}
         <SkeletonCard style={styles.heroCard}>
           <View style={styles.ringCenterContainer}>
             {/* Outer Circular Progress Track Skeleton */}
             <View style={styles.ringContainer}>
-              <SkeletonCircle size={140} />
+              <SkeletonCircle size={220} />
               {/* Inner cutout simulating ring */}
               <View
                 style={[
                   styles.ringInnerCutout,
-                  { backgroundColor: colors.isDark ? '#141816' : '#FFFFFF' },
+                  { backgroundColor: colors.surface },
                 ]}
               >
-                <SkeletonText width={48} height={24} style={{ marginBottom: 4 }} />
-                <SkeletonText width={34} height={11} />
+                <SkeletonText width={56} height={24} style={{ marginBottom: 4 }} />
+                <SkeletonText width={44} height={12} />
               </View>
             </View>
           </View>
 
           {/* Stats below Ring */}
           <View style={styles.statsContainer}>
-            <View style={styles.statBox}>
-              <SkeletonText width={70} height={11} style={{ marginBottom: 4 }} />
-              <SkeletonText width={80} height={18} />
-            </View>
-            <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
-            <View style={styles.statBox}>
-              <SkeletonText width={70} height={11} style={{ marginBottom: 4 }} />
-              <SkeletonText width={80} height={18} />
-            </View>
+            <SkeletonText width={120} height={22} style={{ marginBottom: 6 }} />
+            <SkeletonText width={180} height={14} style={{ marginBottom: 8 }} />
+            <SkeletonText width={160} height={12} />
           </View>
         </SkeletonCard>
 
@@ -153,34 +158,23 @@ const styles = StyleSheet.create({
     marginVertical: spacing[2],
   },
   ringContainer: {
-    width: 140,
-    height: 140,
+    width: 220,
+    height: 220,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ringInnerCutout: {
     position: 'absolute',
-    width: 108,
-    height: 108,
-    borderRadius: 54,
+    width: 172,
+    height: 172,
+    borderRadius: 86,
     alignItems: 'center',
     justifyContent: 'center',
   },
   statsContainer: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
     width: '100%',
     marginTop: spacing[4],
-    paddingTop: spacing[3],
-  },
-  statBox: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  statDivider: {
-    width: 1,
-    height: 32,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

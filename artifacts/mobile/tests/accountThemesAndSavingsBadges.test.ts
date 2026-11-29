@@ -75,23 +75,23 @@ test("Theme-Aware Account Card Colors & Savings Goal Fixes", async (t) => {
   );
 
   await t.test(
-    "4. Main savings goals rectangular cards use 85% opacity overlay for high contrast and readability",
+    "4. Main savings goals rectangular cards display user-selected photo on left side with fallback to category logo",
     () => {
       const savingsFile = path.resolve(__dirname, "../app/savings.tsx");
       const savingsContent = fs.readFileSync(savingsFile, "utf-8");
 
-      // Verify the 85% opacity overlay in savings.tsx
+      // Verify the left-side visual container in savings.tsx
       assert.ok(
-        savingsContent.includes("rgba(10, 14, 13, 0.85)"),
-        "Dark mode overlay must use 0.85 (85%) opacity",
+        savingsContent.includes("goalBleedImageWrap"),
+        "Must have goalLeftVisualContainer on the left side of the goal widget",
       );
       assert.ok(
-        savingsContent.includes("rgba(255, 255, 255, 0.85)"),
-        "Light mode overlay must use 0.85 (85%) opacity",
+        savingsContent.includes("source={{ uri: goal.imageUrl }}") && savingsContent.includes('resizeMode="cover"'),
+        "Must have goalLeftImage with cover mode for user-selected photos",
       );
       assert.ok(
-        savingsContent.includes("rectangularGoalOverlay"),
-        "Must have rectangularGoalOverlay applied over the background image",
+        savingsContent.includes("CategoryVisual"),
+        "Must have CategoryVisual as default fallback when no photo is selected",
       );
     },
   );

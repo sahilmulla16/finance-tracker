@@ -1,4 +1,4 @@
-import test, { describe, it } from 'node:test';
+import test, { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { processLocalZenoQuery } from '../services/ai/localZenoEngine';
 import { computeFinancialAggregates } from '../services/ai/financialDataAggregator';
@@ -6,6 +6,8 @@ import type { Transaction, Category, Account } from '../context/FinanceContext';
 import type { AITransactionListData } from '../services/ai/aiTypes';
 
 describe('Zeno AI — Relevant Transactions Filter on "See all transactions"', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-22T12:00:00Z') }));
+  afterEach(() => mock.timers.reset());
   const mockCategories: Category[] = [
     { id: 'cat-health', name: 'Health', icon: 'activity', color: '#10B981', isCustom: false },
     { id: 'cat-food', name: 'Food', icon: 'coffee', color: '#F59E0B', isCustom: false },

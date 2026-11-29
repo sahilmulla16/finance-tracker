@@ -8,6 +8,7 @@ interface ZenoAgentMascotProps {
   state: AIMascotState;
   mode?: "hero" | "compact" | "mini";
   speechBubble?: string;
+  disableThinkingGlow?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -15,6 +16,7 @@ export function ZenoAgentMascot({
   state,
   mode = "hero",
   speechBubble,
+  disableThinkingGlow = false,
   style,
 }: ZenoAgentMascotProps) {
   const colors = useColors();
@@ -30,6 +32,8 @@ export function ZenoAgentMascot({
       case "WARNING":
         return "sad";
       case "ERROR":
+      case "NO_MONEY":
+      case "OVER_BUDGET":
         return "no-money";
       case "LISTENING":
         return "thinking";
@@ -43,7 +47,7 @@ export function ZenoAgentMascot({
 
   // Pulse animation when thinking
   useEffect(() => {
-    if (state === "THINKING") {
+    if (state === "THINKING" && !disableThinkingGlow) {
       const pulse = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
@@ -67,7 +71,7 @@ export function ZenoAgentMascot({
 
   return (
     <View style={[styles.container, style]}>
-      {state === "THINKING" && (
+      {state === "THINKING" && !disableThinkingGlow && (
         <Animated.View
           style={[
             styles.thinkingGlow,
@@ -82,7 +86,7 @@ export function ZenoAgentMascot({
         />
       )}
       <Animated.View
-        style={{ transform: [{ scale: state === "THINKING" ? pulseAnim : 1 }] }}
+        style={{ transform: [{ scale: state === "THINKING" && !disableThinkingGlow ? pulseAnim : 1 }] }}
       >
         <MascotGuide
           mascot={mascotType}

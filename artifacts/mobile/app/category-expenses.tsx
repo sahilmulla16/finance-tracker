@@ -14,7 +14,7 @@ import { Feather } from "@expo/vector-icons";
 import { useFinance, type Transaction } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
-import { CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import { CategoryVisual, DeleteConfirmationModal, MerchantLogo } from "@/components/ui";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { money, formatDate, formatTime, isTxInMonth } from "@/utils/format";
 import { extractHourFromTransaction, MONTH_NAMES } from "@/utils/dailySpend";
@@ -301,7 +301,10 @@ export default function CategoryExpensesScreen() {
       <FlatList
         data={displayedTransactions}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: Math.max(insets.bottom + 24, spacing[12]) },
+        ]}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View style={styles.summaryContainer}>
@@ -624,8 +627,10 @@ export default function CategoryExpensesScreen() {
               ]}
             >
               <View style={styles.txnLeft}>
-                <CategoryVisual
-                  categoryName={categoryName}
+                <MerchantLogo
+                  merchant={item.counterparty}
+                  description={item.description}
+                  category={categoryName}
                   iconName={categoryObj?.icon}
                   color={categoryObj?.color}
                   size="medium"

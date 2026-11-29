@@ -12,6 +12,11 @@ export { SegmentedControl } from './SegmentedControl';
 export { Toggle } from './Toggle';
 export { EmptyState } from './EmptyState';
 export { BankLogo } from './BankLogo';
+export {
+  MerchantLogo,
+  type MerchantLogoProps,
+  type MerchantLogoSize,
+} from './MerchantLogo';
 export { CategoryVisual } from './CategoryVisual';
 export { CategoryProgressCard } from './CategoryProgressCard';
 export { DeleteConfirmationModal } from './DeleteConfirmationModal';
@@ -35,3 +40,9 @@ export {
   type CardTheme,
   type InlineAccountDraft,
 } from './AccountCard';
+export {
+  BottomSheetModal,
+  useBottomSheetAnimation,
+  type BottomSheetModalProps,
+  type UseBottomSheetAnimationOptions,
+} from './BottomSheetModal';

@@ -1,22 +1,25 @@
 import React from "react";
 import {
-  Image,
   StyleSheet,
   View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 import { Feather } from "@expo/vector-icons";
 import {
   CATEGORY_VISUALS,
   type CategoryVisualId,
 } from "@/constants/categoryVisuals";
 import { resolveCategoryVisual } from "@/utils/categoryResolver";
+import { resolveMerchantLogo } from "@/utils/merchantLogoResolver";
 import { useFinance, type Category } from "@/context/FinanceContext";
 
 export type CategoryVisualSize = "small" | "medium" | "large" | number;
 
 type CategoryVisualProps = {
+  merchant?: string;
+  description?: string;
   categoryName?: string;
   iconName?: string;
   color?: string;
@@ -33,6 +36,8 @@ const SIZES: Record<"small" | "medium" | "large", number> = {
 };
 
 export function CategoryVisual({
+  merchant,
+  description,
   categoryName,
   iconName,
   color,
@@ -43,6 +48,38 @@ export function CategoryVisual({
 }: CategoryVisualProps) {
   const pixelSize = typeof size === "number" ? size : SIZES[size];
   const borderRadius = Math.round(pixelSize * 0.28);
+
+  // 0. Smart Merchant Recognition Priority (if merchant or description provided and no user photo)
+  if (!imageUrl && (merchant || description)) {
+    const brand = resolveMerchantLogo({ merchant, description, category: categoryName });
+    if (brand) {
+      return (
+        <View
+          style={[
+            styles.container,
+            {
+              width: pixelSize,
+              height: pixelSize,
+              borderRadius,
+              backgroundColor: brand.backgroundColor,
+            },
+            showBorder && styles.border,
+            style,
+          ]}
+        >
+          <ExpoImage
+            source={brand.source}
+            style={{ width: pixelSize, height: pixelSize, borderRadius }}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            priority="high"
+            transition={0}
+            recyclingKey={brand.id}
+          />
+        </View>
+      );
+    }
+  }
 
   // Attempt to resolve missing details from the category context if categoryName is provided
   let matchedCategory: Category | undefined;
@@ -79,10 +116,12 @@ export function CategoryVisual({
           style,
         ]}
       >
-        <Image
+        <ExpoImage
           source={{ uri: effectiveImageUrl }}
           style={{ width: pixelSize, height: pixelSize, borderRadius }}
-          resizeMode="cover"
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={0}
         />
       </View>
     );

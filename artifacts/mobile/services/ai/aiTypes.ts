@@ -7,7 +7,9 @@ export type AIMascotState =
   | 'THINKING'
   | 'SUCCESS'
   | 'WARNING'
-  | 'ERROR';
+  | 'ERROR'
+  | 'NO_MONEY'
+  | 'OVER_BUDGET';
 
 export type AIStatCardData = {
   type: 'stat';
@@ -110,6 +112,43 @@ export type AIAccountBalanceData = {
   accounts: AIAccountItem[];
 };
 
+export type AIMoneyArchitectCardData = {
+  type: 'money_architect';
+  title: string;
+  subtitle: string;
+  burnAmount: string;
+  runwayMonths: number;
+  surplusAmount: string;
+  playAmount: string;
+  statusText?: string;
+  isCompleted?: boolean;
+};
+
+export type AITransactionDraft = {
+  id: string;
+  type: 'EXPENSE' | 'INCOME';
+  amount: number;
+  description: string;
+  category: string;
+  categoryId?: string;
+  accountId: string | null;
+  date: string; // YYYY-MM-DD
+  notes?: string;
+  status: 'pending_verification' | 'confirmed' | 'cancelled' | 'failed';
+  savedTransactionId?: string;
+  duplicateWarning?: {
+    existingTxId: string;
+    description: string;
+    amount: number;
+    date: string;
+  };
+};
+
+export type AITransactionVerificationCardData = {
+  type: 'transaction_verification';
+  draft: AITransactionDraft;
+};
+
 export type AIStructuredCard =
   | AIStatCardData
   | AICategoryBreakdownData
@@ -117,18 +156,32 @@ export type AIStructuredCard =
   | AIBudgetHealthData
   | AITransactionListData
   | AIAffordabilityData
-  | AIAccountBalanceData;
+  | AIAccountBalanceData
+  | AIMoneyArchitectCardData
+  | AITransactionVerificationCardData;
 
 export type AIFollowUp = {
   label: string;
   query: string;
 };
 
+export type AIActionButton = {
+  label: string;
+  route: string;
+  params?: Record<string, string>;
+};
+
 export type AIStructuredResponse = {
   text: string;
   cards?: AIStructuredCard[];
   followUps?: AIFollowUp[];
+  actions?: AIActionButton[];
+  assumptions?: string[];
+  confidence?: 'high' | 'medium' | 'low';
   mascotReaction?: AIMascotState;
+  requiresBiometricAuth?: boolean;
+  pendingDraft?: AITransactionDraft | null;
+  updatedContext?: import('./nluEngine').ConversationContext;
 };
 
 export type AIMessage = {
@@ -140,4 +193,3 @@ export type AIMessage = {
   status?: 'sending' | 'thinking' | 'done' | 'error';
   isLocalInsight?: boolean;
 };
-

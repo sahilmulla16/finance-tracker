@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "b5aaf363-9f77-4793-8919-c01197192784",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\candidate.json",
+  "output": "C:\\Users\\sahil\\Downloads\\expense-app\\finance-tracker\\.archify\\architecture-zeno-finance-20261028-153500\\zeno-finance-architecture.html",
+  "specification": {
+    "sha256": "8598b19eb6c4eda13f155e85feb4868367aa24c28d9264eaab610f553c86fa3e",
+    "bytes": 9549
+  },
+  "artifact": {
+    "sha256": "9ade3e19f8fb42b3be8734c858af6ab11359ed96abe1cffb7a758e103ae65ffc",
+    "bytes": 867569
+  }
+}

@@ -497,7 +497,7 @@ export function resolveLocalFinancialQuery(
         { label: 'Where am I spending the most?', query: 'Where am I spending the most?' },
         { label: 'Can I afford ₹5,000?', query: 'Can I afford ₹5,000?' },
       ],
-      mascotReaction: budgetPaceStatus === 'on_track' ? 'SUCCESS' : 'WARNING',
+      mascotReaction: budgetPaceStatus === 'on_track' ? 'SUCCESS' : budgetPaceStatus === 'over_budget' ? 'NO_MONEY' : 'WARNING',
     };
   }
 
@@ -539,7 +539,7 @@ export function resolveLocalFinancialQuery(
           { label: 'Check my budget', query: 'How healthy is my budget?' },
           { label: 'Where is my money going?', query: 'Where am I spending the most?' },
         ],
-        mascotReaction: canAfford ? 'SUCCESS' : 'WARNING',
+        mascotReaction: canAfford ? 'SUCCESS' : 'NO_MONEY',
       };
     }
   }

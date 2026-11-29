@@ -21,12 +21,17 @@ object StorageHelper {
     private const val TAG = "StorageHelper"
     private const val KEY_TRANSACTIONS = "@pocketflow/transactions"
     private const val KEY_EXPENSES = "@pocketflow/expenses"
+    private const val KEY_STORAGE_REVISION = "@pocketflow/storage_revision"
+    private const val KEY_RECURRING_PAYMENTS = "@pocketflow/recurring_payments"
     private const val KEY_ACCOUNTS = "@pocketflow/accounts"
     private const val KEY_CATEGORIES = "@pocketflow/categories"
     private const val KEY_SETTINGS = "@pocketflow/settings"
     private const val KEY_QUICK_ADD_SETTINGS = "@pocketflow/quickAddSettings"
     private const val KEY_NOTIFICATIONS = "@pocketflow/notifications"
     private const val KEY_MERCHANT_RULES = "@pocketflow/merchant_rules"
+    private const val KEY_DEFERRED_MOMENTS = "@pocketflow/deferred_moments"
+    private const val KEY_MONTHLY_BUDGET = "@pocketflow/monthly_budget"
+    private const val KEY_CATEGORY_BUDGETS = "@pocketflow/category_budgets"
 
     val DEFAULT_ACCOUNTS = listOf(
         QuickAccount(
@@ -315,15 +320,32 @@ object StorageHelper {
         val target = openStorage(context, createIfMissing = true) ?: return false
         return try {
             // Read current transactions
-            val currentJson = readValue(target, KEY_TRANSACTIONS)
-            val transactionsArr = if (currentJson.isNullOrBlank()) {
+            val currentJson = target.db.query(target.tableName, arrayOf("value"), "key = ?",
+                arrayOf(KEY_TRANSACTIONS), null, null, null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0) ?: throw IllegalStateException("Null financial history")
+                } else null
+            }
+            val transactionsArr = if (currentJson == null) {
                 JSONArray()
             } else {
                 try {
                     JSONArray(currentJson)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to parse current transactions JSON", e)
-                    JSONArray()
+                    Log.e(TAG, "Financial history is unreadable; refusing to overwrite it", e)
+                    return false
+                }
+            }
+
+            // Check for duplicate occurrenceKey to guarantee one canonical expense per occurrence
+            val newOccurrenceKey = transaction.occurrenceKey
+            if (!newOccurrenceKey.isNullOrBlank()) {
+                for (i in 0 until transactionsArr.length()) {
+                    val obj = transactionsArr.optJSONObject(i) ?: continue
+                    if (obj.optString("occurrenceKey") == newOccurrenceKey) {
+                        Log.i(TAG, "Duplicate subscription occurrenceKey $newOccurrenceKey already exists. Skipping insertion.")
+                        return true
+                    }
                 }
             }
 
@@ -334,40 +356,13 @@ object StorageHelper {
                 newArr.put(transactionsArr.opt(i))
             }
 
-            // Also update KEY_EXPENSES for backward compatibility (expenses only)
-            if (transaction.type.equals("EXPENSE", ignoreCase = true)) {
-                val currentExpensesJson = readValue(target, KEY_EXPENSES)
-            val expensesArr = if (currentExpensesJson.isNullOrBlank()) {
-                JSONArray()
-            } else {
-                try {
-                    JSONArray(currentExpensesJson)
-                } catch (e: Exception) {
-                    JSONArray()
-                }
-            }
-
-            val newExpense = JSONObject().apply {
-                put("id", transaction.id)
-                put("amount", transaction.amount)
-                put("description", if (transaction.description.isNotBlank()) transaction.description else transaction.category)
-                put("category", transaction.category)
-                put("date", transaction.createdAt)
-                put("payment", "Cash")
-            }
-
-            val newExpensesArr = JSONArray()
-            newExpensesArr.put(newExpense)
-            for (i in 0 until expensesArr.length()) {
-                newExpensesArr.put(expensesArr.opt(i))
-            }
-
-            // Write back inside a SQLite transaction
+            // Write back inside a SQLite transaction with storage revision update
+            val currentRev = System.currentTimeMillis().toString()
             target.db.beginTransaction()
             try {
-                val successTxn = writeValue(target, KEY_TRANSACTIONS, newArr.toString())
-                val successExp = writeValue(target, KEY_EXPENSES, newExpensesArr.toString())
-                val success = successTxn && successExp
+                var success = writeValue(target, KEY_TRANSACTIONS, newArr.toString())
+                val successRev = writeValue(target, KEY_STORAGE_REVISION, currentRev)
+                success = success && successRev
                 if (success) {
                     target.db.setTransactionSuccessful()
                 }
@@ -683,7 +678,7 @@ object StorageHelper {
         }
     }
 
-    fun isDuplicateInDatabase(context: Context, amount: Double, date: String, merchant: String): Boolean {
+    fun isDuplicateInDatabase(context: Context, amount: Double, date: String, merchant: String, occurrenceKey: String? = null): Boolean {
         val target = openStorage(context) ?: return false
         return try {
             val currentJson = readValue(target, KEY_TRANSACTIONS) ?: return false
@@ -691,6 +686,9 @@ object StorageHelper {
             val normMerchant = merchant.trim().lowercase()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
+                if (!occurrenceKey.isNullOrBlank() && obj.optString("occurrenceKey") == occurrenceKey) {
+                    return true
+                }
                 val txnAmount = obj.optDouble("amount", -1.0)
                 val txnDate = obj.optString("date", "")
                 val txnDesc = obj.optString("description", "").trim().lowercase()
@@ -710,6 +708,188 @@ object StorageHelper {
     fun reconcileAccountBalance(context: Context, accountId: String, availableBalance: Double): Boolean {
         Log.i(TAG, "Reconciling account $accountId with balance $availableBalance")
         return true
+    }
+
+    fun getTransactions(context: Context): List<QuickTransaction> {
+        val target = openStorage(context) ?: return emptyList()
+        return try {
+            val json = readValue(target, KEY_TRANSACTIONS) ?: return emptyList()
+            val arr = JSONArray(json)
+            val list = mutableListOf<QuickTransaction>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                list.add(
+                    QuickTransaction(
+                        id = obj.optString("id", ""),
+                        type = obj.optString("type", "EXPENSE"),
+                        amount = obj.optDouble("amount", 0.0),
+                        description = obj.optString("description", ""),
+                        category = if (obj.has("category") && !obj.isNull("category")) obj.getString("category") else null,
+                        categoryId = if (obj.has("categoryId") && !obj.isNull("categoryId")) obj.getString("categoryId") else null,
+                        accountId = if (obj.has("accountId") && !obj.isNull("accountId")) obj.getString("accountId") else null,
+                        fromAccountId = if (obj.has("fromAccountId") && !obj.isNull("fromAccountId")) obj.getString("fromAccountId") else null,
+                        toAccountId = if (obj.has("toAccountId") && !obj.isNull("toAccountId")) obj.getString("toAccountId") else null,
+                        date = obj.optString("date", ""),
+                        time = obj.optString("time", ""),
+                        createdAt = obj.optString("createdAt", ""),
+                        updatedAt = obj.optString("updatedAt", "")
+                    )
+                )
+            }
+            list
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get transactions", e)
+            emptyList()
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun saveDeferredMoment(context: Context, momentJson: String): Boolean {
+        val target = openStorage(context, createIfMissing = true) ?: return false
+        return try {
+            val currentJson = readValue(target, KEY_DEFERRED_MOMENTS)
+            val arr = if (currentJson.isNullOrBlank()) JSONArray() else {
+                try { JSONArray(currentJson) } catch (e: Exception) { JSONArray() }
+            }
+            arr.put(JSONObject(momentJson))
+            target.db.beginTransaction()
+            try {
+                val success = writeValue(target, KEY_DEFERRED_MOMENTS, arr.toString())
+                if (success) {
+                    target.db.setTransactionSuccessful()
+                }
+                success
+            } finally {
+                target.db.endTransaction()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save deferred moment", e)
+            false
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun getDeferredMoments(context: Context): List<String> {
+        val target = openStorage(context) ?: return emptyList()
+        return try {
+            val currentJson = readValue(target, KEY_DEFERRED_MOMENTS) ?: return emptyList()
+            val arr = JSONArray(currentJson)
+            val list = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                list.add(obj.toString())
+            }
+            list
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get deferred moments", e)
+            emptyList()
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun clearDeferredMoments(context: Context): Boolean {
+        val target = openStorage(context) ?: return false
+        return try {
+            target.db.beginTransaction()
+            try {
+                val success = writeValue(target, KEY_DEFERRED_MOMENTS, "[]")
+                if (success) {
+                    target.db.setTransactionSuccessful()
+                }
+                success
+            } finally {
+                target.db.endTransaction()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to clear deferred moments", e)
+            false
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun getMonthlyBudget(context: Context): Double? {
+        val target = openStorage(context) ?: return null
+        return try {
+            val raw = readValue(target, KEY_MONTHLY_BUDGET) ?: return null
+            raw.toDoubleOrNull()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get monthly budget", e)
+            null
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun getCategoryBudgets(context: Context): Map<String, Double> {
+        val target = openStorage(context) ?: return emptyMap()
+        return try {
+            val raw = readValue(target, KEY_CATEGORY_BUDGETS) ?: return emptyMap()
+            val json = JSONObject(raw)
+            val map = mutableMapOf<String, Double>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = json.optDouble(k, -1.0)
+                if (v >= 0) {
+                    map[k] = v
+                }
+            }
+            map
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get category budgets", e)
+            emptyMap()
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun getActiveRecurringPayments(context: Context): List<QuickRecurringPayment> {
+        val target = openStorage(context) ?: return emptyList()
+        return try {
+            val raw = readValue(target, KEY_RECURRING_PAYMENTS) ?: return emptyList()
+            val arr = JSONArray(raw)
+            val list = mutableListOf<QuickRecurringPayment>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val status = obj.optString("status", "ACTIVE")
+                if (status.equals("CANCELLED", ignoreCase = true) || status.equals("PAUSED", ignoreCase = true)) continue
+                list.add(
+                    QuickRecurringPayment(
+                        id = obj.optString("id", ""),
+                        name = obj.optString("name", ""),
+                        amount = obj.optDouble("amount", 0.0),
+                        frequency = obj.optString("frequency", "MONTHLY"),
+                        status = status,
+                        nextDueDate = if (obj.has("nextDueDate")) obj.optString("nextDueDate") else null,
+                        accountId = if (obj.has("accountId")) obj.optString("accountId") else null
+                    )
+                )
+            }
+            list
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get recurring payments", e)
+            emptyList()
+        } finally {
+            target.db.close()
+        }
+    }
+
+    fun findMatchingSubscription(context: Context, merchant: String, amount: Double): QuickRecurringPayment? {
+        val subs = getActiveRecurringPayments(context)
+        if (subs.isEmpty()) return null
+        val normMerchant = merchant.trim().lowercase()
+        for (sub in subs) {
+            if (Math.abs(sub.amount - amount) > 0.01) continue
+            val normSubName = sub.name.trim().lowercase()
+            if (normMerchant.contains(normSubName) || normSubName.contains(normMerchant)) {
+                return sub
+            }
+        }
+        return null
     }
 
     fun verifyStorage(context: Context): StorageStatus {

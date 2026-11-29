@@ -11,6 +11,7 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { fontSize, fontWeight, radius, spacing } from "@/constants/tokens";
+import { BottomSheetModal } from "@/components/ui/BottomSheetModal";
 import { formatTime, getLocalDateString, getLocalTimeString } from "@/utils/format";
 import { haptics } from "@/utils/haptics";
 
@@ -142,23 +143,18 @@ export function DateTimePickerModal({
       });
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.sheet,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom, 24),
+        },
+      ]}
     >
-      <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface,
-              paddingBottom: Math.max(insets.bottom, 24),
-            },
-          ]}
-        >
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
 
           {/* Header */}
@@ -334,9 +330,7 @@ export function DateTimePickerModal({
               Apply Date
             </Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -442,7 +436,7 @@ const styles = StyleSheet.create({
   },
   dayCellWrapper: {
     width: "14.2857%",
-    height: 42,
+    height: 46,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -7,6 +7,19 @@ object NotificationTextFormatter {
 
     const val BULLET = " \u2022 "
     const val DEFAULT_TITLE = "Expense tracked successfully"
+    const val DEFAULT_INCOME_TITLE = "Income tracked successfully"
+
+    /**
+     * Returns the appropriate notification title based on transaction direction/type.
+     * E.g. "INCOME" -> "Income tracked successfully", otherwise "Expense tracked successfully"
+     */
+    fun getTitleForDirection(direction: String?): String {
+        return if (direction.equals("INCOME", ignoreCase = true)) {
+            DEFAULT_INCOME_TITLE
+        } else {
+            DEFAULT_TITLE
+        }
+    }
 
     /**
      * Formats an amount with the currency symbol and 2 decimal places.

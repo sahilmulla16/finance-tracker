@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
 import { reloadAppAsync } from 'expo';
+import { BottomSheetModal } from '@/components/ui';
 
 export type ErrorFallbackProps = {
   error: Error;
@@ -96,19 +97,15 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
       </View>
 
       {__DEV__ ? (
-        <Modal
+        <BottomSheetModal
           visible={isModalVisible}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setIsModalVisible(false)}
+          onClose={() => setIsModalVisible(false)}
+          backdropColor="rgba(0, 0, 0, 0.5)"
+          sheetStyle={[
+            styles.modalContainer,
+            { backgroundColor: colors.canvas },
+          ]}
         >
-          <View style={styles.modalOverlay}>
-            <View
-              style={[
-                styles.modalContainer,
-                { backgroundColor: colors.canvas },
-              ]}
-            >
               <View
                 style={[
                   styles.modalHeader,
@@ -159,9 +156,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                   </Text>
                 </View>
               </ScrollView>
-            </View>
-          </View>
-        </Modal>
+        </BottomSheetModal>
       ) : null}
     </View>
   );

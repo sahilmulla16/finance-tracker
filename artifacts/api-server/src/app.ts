@@ -1,9 +1,10 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
-import router from "./routes";
+import { createRouter } from "./routes";
 import { logger } from "./lib/logger";
 
+export function createApp(verify?: Parameters<typeof createRouter>[0]): Express {
 const app: Express = express();
 
 app.use(
@@ -29,6 +30,8 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/api", router);
+app.use("/api", createRouter(verify));
 
-export default app;
+return app;
+}
+export default createApp();

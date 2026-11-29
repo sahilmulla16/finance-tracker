@@ -177,8 +177,9 @@ class UpiNotificationListenerService : NotificationListenerService() {
         } else {
             StorageHelper.matchAccount(this, payment.bankName, payment.accountSuffix, isCard = false)
         }
-        if (matchedAccount != null && isCardTxn) {
-            StorageHelper.syncAccountCardLast4(this, matchedAccount.id, payment.cardLast4!)
+        val cardLast4 = payment.cardLast4
+        if (matchedAccount != null && isCardTxn && !cardLast4.isNullOrBlank()) {
+            StorageHelper.syncAccountCardLast4(this, matchedAccount.id, cardLast4)
         }
         val merchantRule = StorageHelper.findMerchantRule(this, payment.merchant)
         val isRuleValid = merchantRule != null && merchantRule.enabled && merchantRule.categoryId.isNotBlank()
@@ -276,24 +277,38 @@ class UpiNotificationListenerService : NotificationListenerService() {
         }
 
         // 9. Zero-Touch Auto-Track: Known merchant + valid rule + known account
-        if (matchedAccount != null && isRuleValid && payment.direction == "EXPENSE") {
+        if (matchedAccount != null && isRuleValid && (payment.direction == "EXPENSE" || payment.direction == "INCOME")) {
             val nowStr = QuickTransaction.now()
+            val txnType = if (payment.direction == "INCOME") "INCOME" else "EXPENSE"
+            val todayDate = QuickTransaction.todayDate()
+
+            // Check if this payment matches an active recurring subscription
+            val matchedSub = if (txnType == "EXPENSE") {
+                StorageHelper.findMatchingSubscription(this, payment.merchant, payment.amount)
+            } else null
+            val subOccurrenceKey = matchedSub?.let { "${it.id}:$todayDate" }
+
             val autoTxn = QuickTransaction(
                 id = QuickTransaction.generateId(),
-                type = "EXPENSE",
+                type = txnType,
                 amount = payment.amount,
-                description = payment.merchant,
+                description = matchedSub?.name ?: payment.merchant,
                 category = merchantRule.categoryName,
                 categoryId = merchantRule.categoryId,
                 accountId = matchedAccount.id,
-                date = QuickTransaction.todayDate(),
+                date = todayDate,
                 time = QuickTransaction.currentTime(),
                 createdAt = nowStr,
-                updatedAt = nowStr
+                updatedAt = nowStr,
+                subscriptionId = matchedSub?.id,
+                occurrenceKey = subOccurrenceKey
             )
 
             val saved = StorageHelper.saveTransaction(this, autoTxn)
             if (saved) {
+                // Trigger Zeno Moments engine (floating popup / deferred moment)
+                com.sahilmulla.pocketflow.moments.ZenoMomentsEngine.onTransactionRecorded(this, autoTxn)
+
                 val currencySymbol = StorageHelper.getCurrencySymbol(this)
                 val formattedAmount = "$currencySymbol${"%.2f".format(payment.amount).replace(".00", "")}"
 
@@ -315,16 +330,17 @@ class UpiNotificationListenerService : NotificationListenerService() {
                     profileName = profileName,
                     accountNames = listOf(matchedAccount.name)
                 )
+                val notifTitle = NotificationTextFormatter.getTitleForDirection(payment.direction)
                 StorageHelper.saveNotification(
                     this,
-                    NotificationTextFormatter.DEFAULT_TITLE,
+                    notifTitle,
                     autoNotifBody
                 )
 
                 // Notify foreground listener (React Native UI sync)
                 onPaymentDetectedListener?.invoke(payment)
 
-                Log.i(TAG, "Zero-touch auto-tracked ${payment.amount} for ${payment.merchant} -> ${merchantRule.categoryName} (${matchedAccount.name})")
+                Log.i(TAG, "Zero-touch auto-tracked ${payment.amount} ($txnType) for ${payment.merchant} -> ${merchantRule.categoryName} (${matchedAccount.name})")
                 return
             }
         }
@@ -412,7 +428,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
         } else null
 
         val profileName = StorageHelper.getProfileName(this)
-        val notifTitle = NotificationTextFormatter.DEFAULT_TITLE
+        val notifTitle = NotificationTextFormatter.getTitleForDirection(payment.direction).ifEmpty { NotificationTextFormatter.DEFAULT_TITLE }
         val notifBody = NotificationTextFormatter.formatNotificationBody(
             amount = payment.amount,
             currencySymbol = StorageHelper.getCurrencySymbol(this),

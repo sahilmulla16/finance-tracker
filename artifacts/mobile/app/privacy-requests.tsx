@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFinance } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
+import { BottomSheetModal } from "@/components/ui";
 import {
   spacing,
   radius,
@@ -310,20 +311,12 @@ export default function PrivacyRequestsScreen() {
       </ScrollView>
 
       {/* NEW REQUEST MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        onClose={() => setModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -448,9 +441,7 @@ export default function PrivacyRequestsScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
+      </BottomSheetModal>
     </View>
   );
 }

@@ -22,7 +22,7 @@ import {
 } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
-import { CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import { BottomSheetModal, CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
 import { saveCategoryImage } from "@/services/profileImageService";
 import {
   CATEGORY_VISUALS,
@@ -303,26 +303,19 @@ function CategoryEditor({
   };
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      avoidKeyboard
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.editor,
+        {
+          backgroundColor: colors.surface,
+          maxHeight: "92%",
+        },
+      ]}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.modalBackdrop}
-      >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
-          style={[
-            styles.editor,
-            {
-              backgroundColor: colors.surface,
-              maxHeight: "92%",
-            },
-          ]}
-        >
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
 
           <View style={styles.editorHeader}>
@@ -1017,9 +1010,7 @@ function CategoryEditor({
               <Feather name="check" size={18} color={colors.onPrimary} />
             </Pressable>
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 

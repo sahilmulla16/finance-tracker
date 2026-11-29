@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Animated,
   Dimensions,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -16,7 +14,6 @@ import { useFinance, type Account } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
 import { money, currencySymbol } from "@/utils/format";
 import { fontWeight, spacing } from "@/constants/tokens";
-import { motion } from "@/constants/motion";
 import { AccountCard, getCardTheme } from "./ui/AccountCard";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -335,92 +332,18 @@ export function AnimatedCardDeck({
     });
   }, [cards]);
 
-  const dragX = useRef(new Animated.Value(0)).current;
-  const isTransitioning = useRef(false);
-
-  // Cycle forward: Front card flies off left and moves to the back of the stack.
-  // Next card (e.g. Green) physically becomes the front card with its own green background.
-  const cycleForward = () => {
-    if (isTransitioning.current || cards.length <= 1) return;
-    isTransitioning.current = true;
-
-    Animated.timing(dragX, {
-      toValue: -SCREEN_WIDTH * 0.85,
-      duration: 170,
-      easing: motion.easingDecelerate,
-      useNativeDriver: true,
-    }).start(() => {
-      dragX.setValue(0);
-      setOrder((prev) => {
-        if (prev.length <= 1) return prev;
-        const [first, ...rest] = prev;
-        return [...rest, first];
-      });
-      void Haptics.selectionAsync();
-      isTransitioning.current = false;
-    });
-  };
-
-  // Cycle backward: Previous card from the back swooshes into the front position.
-  const cycleBackward = () => {
-    if (isTransitioning.current || cards.length <= 1) return;
-    isTransitioning.current = true;
-
-    dragX.setValue(-SCREEN_WIDTH * 0.85);
-    setOrder((prev) => {
-      if (prev.length <= 1) return prev;
-      const last = prev[prev.length - 1];
-      const rest = prev.slice(0, prev.length - 1);
-      return [last, ...rest];
-    });
-    void Haptics.selectionAsync();
-
-    Animated.spring(dragX, {
-      toValue: 0,
-      friction: 8,
-      tension: 50,
-      useNativeDriver: true,
-    }).start(() => {
-      isTransitioning.current = false;
-    });
-  };
-
-  // PanResponder to handle smooth card swiping
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        if (isTransitioning.current || cards.length <= 1) return false;
-        return (
-          Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-        );
-      },
-      onPanResponderGrant: () => {
-        dragX.stopAnimation();
-      },
-      onPanResponderMove: (_, gestureState) => {
-        dragX.setValue(gestureState.dx);
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dx < -SWIPE_THRESHOLD || gestureState.vx < -0.4) {
-          cycleForward();
-        } else if (gestureState.dx > SWIPE_THRESHOLD || gestureState.vx > 0.4) {
-          cycleBackward();
-        } else {
-          Animated.spring(dragX, {
-            toValue: 0,
-            friction: 8,
-            tension: 50,
-            useNativeDriver: true,
-          }).start();
-        }
-      },
-    }),
-  ).current;
-
   // Active front card ID
   const activeId = order[0] || cards[0]?.id;
+
+  // Instant switch to bring any selected card to the front with zero animation lag
+  const bringCardToFront = (cardId: string) => {
+    setOrder((prev) => {
+      if (prev[0] === cardId) return prev;
+      const filtered = prev.filter((id) => id !== cardId);
+      return [cardId, ...filtered];
+    });
+    void Haptics.selectionAsync();
+  };
 
   // Max peek offset depends on available cards:
   // 1 card -> 0 peek (centered)
@@ -464,7 +387,6 @@ export function AnimatedCardDeck({
             height: CARD_HEIGHT + currentMaxVert + 8,
           },
         ]}
-        {...panResponder.panHandlers}
       >
         {cards.map((card) => {
           const position = order.indexOf(card.id);
@@ -474,96 +396,41 @@ export function AnimatedCardDeck({
             return null;
           }
 
-          let animatedStyle: any = {};
+          let staticStyle: any = {};
           let zIndex = 10;
           let elevation = 2;
 
           if (position === 0) {
-            // Front Card: follows finger dragX with gentle tilt
-            const rotate = dragX.interpolate({
-              inputRange: [-SCREEN_WIDTH, 0, SCREEN_WIDTH],
-              outputRange: ["-8deg", "0deg", "8deg"],
-              extrapolate: "clamp",
-            });
-            const opacity = dragX.interpolate({
-              inputRange: [-SCREEN_WIDTH * 0.7, -SCREEN_WIDTH * 0.35, 0],
-              outputRange: [0.35, 0.85, 1.0],
-              extrapolate: "clamp",
-            });
-
-            animatedStyle = {
+            staticStyle = {
               left: 0,
               top: 0,
-              transform: [
-                { translateX: dragX },
-                { translateY: 0 },
-                { rotate },
-                { scale: 1.0 },
-              ],
-              opacity,
             };
             zIndex = 30;
             elevation = 10;
           } else if (position === 1) {
-            // Second Card: peeks at PEEK_OFFSET_1. As front card is dragged left,
-            // this card smoothly glides forward to position 0!
-            const translateX = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [-PEEK_OFFSET_1, 0],
-              extrapolate: "clamp",
-            });
-            const translateY = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [-VERTICAL_OFFSET_1, 0],
-              extrapolate: "clamp",
-            });
-            const scale = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [1.0, 0.97],
-              extrapolate: "clamp",
-            });
-
-            animatedStyle = {
+            staticStyle = {
               left: PEEK_OFFSET_1,
               top: VERTICAL_OFFSET_1,
-              transform: [{ translateX }, { translateY }, { scale }],
+              transform: [{ scale: 0.97 }],
             };
             zIndex = 20;
             elevation = 6;
           } else if (position === 2) {
-            // Third Card: peeks at PEEK_OFFSET_2. As front card is dragged left,
-            // this card glides smoothly into position 1!
-            const translateX = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [-(PEEK_OFFSET_2 - PEEK_OFFSET_1), 0],
-              extrapolate: "clamp",
-            });
-            const translateY = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [-(VERTICAL_OFFSET_2 - VERTICAL_OFFSET_1), 0],
-              extrapolate: "clamp",
-            });
-            const scale = dragX.interpolate({
-              inputRange: [-CARD_WIDTH * 0.85, 0],
-              outputRange: [0.97, 0.94],
-              extrapolate: "clamp",
-            });
-
-            animatedStyle = {
+            staticStyle = {
               left: PEEK_OFFSET_2,
               top: VERTICAL_OFFSET_2,
-              transform: [{ translateX }, { translateY }, { scale }],
+              transform: [{ scale: 0.94 }],
             };
             zIndex = 10;
             elevation = 3;
           }
 
           return (
-            <Animated.View
+            <View
               key={card.id}
               style={[
                 styles.cardAbsoluteWrapper,
-                animatedStyle,
+                staticStyle,
                 { zIndex, elevation },
               ]}
             >
@@ -574,7 +441,7 @@ export function AnimatedCardDeck({
                       card.isDemo ? undefined : card.account || undefined,
                     );
                   } else {
-                    cycleForward();
+                    bringCardToFront(card.id);
                   }
                 }}
                 style={({ pressed }) => [
@@ -599,7 +466,7 @@ export function AnimatedCardDeck({
                   isDefault={card.account?.isDefault}
                 />
               </Pressable>
-            </Animated.View>
+            </View>
           );
         })}
       </View>
@@ -608,15 +475,22 @@ export function AnimatedCardDeck({
       {cards.length > 1 && (
         <View style={styles.dotsRow}>
           {cards.map((c) => (
-            <View
+            <Pressable
               key={c.id}
-              style={[
-                styles.dot,
-                c.id === activeId ? styles.activeDot : styles.inactiveDot,
-                c.id === activeId && isLight && { backgroundColor: colors.primary },
-                c.id !== activeId && isLight && { backgroundColor: "rgba(16, 28, 61, 0.18)" },
-              ]}
-            />
+              onPress={() => bringCardToFront(c.id)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Select ${c.name} card`}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  c.id === activeId ? styles.activeDot : styles.inactiveDot,
+                  c.id === activeId && isLight && { backgroundColor: colors.primary },
+                  c.id !== activeId && isLight && { backgroundColor: "rgba(16, 28, 61, 0.18)" },
+                ]}
+              />
+            </Pressable>
           ))}
         </View>
       )}

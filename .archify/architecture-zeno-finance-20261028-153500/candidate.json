@@ -1,0 +1,383 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Zeno Finance — System Architecture",
+    "output": ".archify/architecture-zeno-finance-20261028-153500/zeno-finance-architecture.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "repository": {
+      "url": "https://github.com/sahilmulla16/finance-tracker.git",
+      "revision": "f49fd685afc118c78d35c9066b7ccf912acc6c3b"
+    }
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "User",
+      "sublabel": "Mobile App User",
+      "icon": "person",
+      "pos": [40, 40],
+      "size": [130, 60]
+    },
+    {
+      "id": "bank-sms",
+      "type": "external",
+      "label": "Bank SMS & UPI",
+      "sublabel": "Financial Notifications",
+      "icon": "messagebus",
+      "pos": [40, 320],
+      "size": [130, 60]
+    },
+    {
+      "id": "expo-ui",
+      "type": "frontend",
+      "label": "Zeno Mobile UI",
+      "sublabel": "Expo Router v4 / Tabs",
+      "icon": "frontend",
+      "pos": [270, 40],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/app/_layout.tsx",
+          "line": 22,
+          "end_line": 50,
+          "label": "App Navigation & Providers"
+        }
+      ]
+    },
+    {
+      "id": "finance-context",
+      "type": "frontend",
+      "label": "Finance Context",
+      "sublabel": "State Orchestrator",
+      "icon": "frontend",
+      "pos": [500, 40],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/context/FinanceContext.tsx",
+          "line": 1,
+          "end_line": 60,
+          "label": "Domain State Orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "voice-ocr",
+      "type": "backend",
+      "label": "Voice & OCR",
+      "sublabel": "Speech & ML Kit Engine",
+      "icon": "backend",
+      "pos": [270, 180],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/services/voice.ts",
+          "line": 1,
+          "end_line": 30,
+          "label": "Voice Input Service"
+        }
+      ]
+    },
+    {
+      "id": "local-storage",
+      "type": "database",
+      "label": "AsyncStorage",
+      "sublabel": "Offline First Store",
+      "icon": "database",
+      "pos": [500, 180],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/context/FinanceContext.tsx",
+          "line": 820,
+          "end_line": 835,
+          "label": "Offline Storage Keys"
+        }
+      ]
+    },
+    {
+      "id": "native-listener",
+      "type": "backend",
+      "label": "Native Ingestion",
+      "sublabel": "NotificationListener",
+      "icon": "backend",
+      "pos": [270, 320],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/android/app/src/main/java/com/sahilmulla/pocketflow/quickadd/UpiNotificationListenerService.kt",
+          "line": 16,
+          "end_line": 30,
+          "label": "Android UPI Listener"
+        }
+      ]
+    },
+    {
+      "id": "auto-track",
+      "type": "backend",
+      "label": "Smart Auto-Track",
+      "sublabel": "Parser & Classifier",
+      "icon": "backend",
+      "pos": [500, 320],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/services/autoTrack/universalTransactionParser.ts",
+          "line": 1,
+          "end_line": 40,
+          "label": "Transaction Suffix Parser"
+        },
+        {
+          "path": "artifacts/mobile/services/autoTrack/transactionClassifier.ts",
+          "line": 1,
+          "end_line": 35,
+          "label": "Income/Expense Classifier"
+        },
+        {
+          "path": "artifacts/mobile/services/autoTrack/accountResolver.ts",
+          "line": 1,
+          "end_line": 30,
+          "label": "Account Resolver"
+        }
+      ]
+    },
+    {
+      "id": "google-auth",
+      "type": "security",
+      "label": "Google Identity",
+      "sublabel": "OAuth 2.0 PKCE",
+      "icon": "security",
+      "pos": [730, 40],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/services/googleAuth.ts",
+          "line": 8,
+          "end_line": 35,
+          "label": "Google OAuth Discovery"
+        }
+      ]
+    },
+    {
+      "id": "sentry",
+      "type": "cloud",
+      "label": "Sentry Monitoring",
+      "sublabel": "Crash & Error Replay",
+      "icon": "cloud",
+      "pos": [960, 40],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/app/_layout.tsx",
+          "line": 1,
+          "end_line": 21,
+          "label": "Sentry Native SDK Init"
+        }
+      ]
+    },
+    {
+      "id": "api-server",
+      "type": "backend",
+      "label": "Express API Server",
+      "sublabel": "Node.js REST :3000",
+      "icon": "backend",
+      "pos": [730, 180],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/api-server/src/app.ts",
+          "line": 7,
+          "end_line": 34,
+          "label": "Express 5 Server App"
+        }
+      ]
+    },
+    {
+      "id": "postgres-db",
+      "type": "database",
+      "label": "PostgreSQL DB",
+      "sublabel": "Drizzle ORM :5432",
+      "brand": "postgresql",
+      "icon": "database",
+      "pos": [960, 180],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "lib/db/src/index.ts",
+          "line": 1,
+          "end_line": 16,
+          "label": "PostgreSQL Drizzle Connection"
+        }
+      ]
+    },
+    {
+      "id": "posthog",
+      "type": "cloud",
+      "label": "PostHog Analytics",
+      "sublabel": "Product Telemetry",
+      "icon": "cloud",
+      "pos": [730, 320],
+      "size": [140, 60],
+      "sources": [
+        {
+          "path": "artifacts/mobile/config/posthog.ts",
+          "line": 16,
+          "end_line": 30,
+          "label": "PostHog Client Setup"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Mobile Client Device (Expo / Android)",
+      "wraps": [
+        "expo-ui",
+        "finance-context",
+        "voice-ocr",
+        "local-storage",
+        "native-listener",
+        "auto-track"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Cloud Infrastructure & Services",
+      "wraps": [
+        "google-auth",
+        "sentry",
+        "api-server",
+        "postgres-db",
+        "posthog"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-interaction",
+      "from": "user",
+      "to": "expo-ui",
+      "label": "touch & gesture",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-to-context",
+      "from": "expo-ui",
+      "to": "finance-context",
+      "label": "state actions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-to-voice",
+      "from": "expo-ui",
+      "to": "voice-ocr",
+      "label": "modal capture",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "voice-to-autotrack",
+      "from": "voice-ocr",
+      "to": "auto-track",
+      "label": "parsed payload",
+      "via": [[410, 210], [455, 210], [455, 335], [500, 335]]
+    },
+    {
+      "id": "context-to-storage",
+      "from": "finance-context",
+      "to": "local-storage",
+      "label": "AsyncStorage I/O",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bank-to-native",
+      "from": "bank-sms",
+      "to": "native-listener",
+      "label": "SMS / UPI push",
+      "variant": "emphasis"
+    },
+    {
+      "id": "native-to-autotrack",
+      "from": "native-listener",
+      "to": "auto-track",
+      "label": "broadcast event",
+      "variant": "emphasis"
+    },
+    {
+      "id": "autotrack-to-context",
+      "from": "auto-track",
+      "to": "finance-context",
+      "label": "classified tx",
+      "variant": "emphasis"
+    },
+    {
+      "id": "context-to-google",
+      "from": "finance-context",
+      "to": "google-auth",
+      "label": "OAuth PKCE",
+      "variant": "security"
+    },
+    {
+      "id": "google-to-sentry",
+      "from": "google-auth",
+      "to": "sentry",
+      "label": "user context",
+      "variant": "dashed"
+    },
+    {
+      "id": "context-to-api",
+      "from": "finance-context",
+      "to": "api-server",
+      "label": "HTTPS REST"
+    },
+    {
+      "id": "api-to-postgres",
+      "from": "api-server",
+      "to": "postgres-db",
+      "label": "Drizzle SQL",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-to-posthog",
+      "from": "api-server",
+      "to": "posthog",
+      "label": "telemetry events",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Mobile Client Layer",
+      "items": [
+        "Expo Router v4 file-based tabs & stacked navigation",
+        "FinanceContext centralizes accounts, categories, transactions & recurring rules",
+        "Offline-first zero-latency operations backed by AsyncStorage"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Smart Auto-Track Engine",
+      "items": [
+        "Native Android NotificationListenerService intercepts bank push & SMS",
+        "Universal regex parser extracts amount, card last-4 & merchant name",
+        "Deterministic income vs expense vs self-transfer lifecycle classification"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Backend & Cloud Services",
+      "items": [
+        "Express 5 REST API with Pino structured logging",
+        "Drizzle ORM over PostgreSQL database with privacy schemas",
+        "PostHog product telemetry & Sentry crash monitoring"
+      ]
+    }
+  ]
+}

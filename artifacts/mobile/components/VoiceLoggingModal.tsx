@@ -9,6 +9,7 @@ import React, {
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,12 +21,14 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/ui";
 import { useFinance, type TransactionType } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
 import { fontSize, fontWeight, radius, spacing } from "@/constants/tokens";
 import { PremiumLoader } from "@/components/ui";
 import { money } from "@/utils/format";
 import { CategoryVisual } from "@/components/ui/CategoryVisual";
+import { MerchantLogo } from "@/components/ui/MerchantLogo";
 import { haptics } from "@/utils/haptics";
 import {
   VoiceState,
@@ -38,6 +41,10 @@ import {
   VoiceTransactionCandidate,
   parseVoiceTranscript,
 } from "@/services/voiceTransactionParser";
+import {
+  recordUserCorrection,
+  loadUserCorrectionMemory,
+} from "@/services/voice/userCorrectionMemory";
 
 type VoiceLoggingModalProps = {
   visible: boolean;
@@ -55,11 +62,22 @@ export function VoiceLoggingModal({
 }: VoiceLoggingModalProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { accounts, categories, transactions, settings, addTransactionsBatch } =
-    useFinance();
+  const {
+    accounts,
+    categories,
+    transactions,
+    recurringPayments,
+    settings,
+    addTransactionsBatch,
+  } = useFinance();
 
   const [state, setState] = useState<VoiceState>("IDLE");
+  const [processingStage, setProcessingStage] = useState<
+    "FINISHING" | "UNDERSTANDING" | "IDENTIFYING" | "PREPARING"
+  >("FINISHING");
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [transcript, setTranscript] = useState("");
+  const [liveTranscript, setLiveTranscript] = useState("");
   const [candidates, setCandidates] = useState<VoiceTransactionCandidate[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
   const [isQuery, setIsQuery] = useState(false);
@@ -80,56 +98,77 @@ export function VoiceLoggingModal({
   const [editAccount, setEditAccount] = useState("");
   const [editType, setEditType] = useState<TransactionType>("EXPENSE");
 
-  // Pulse & Waveform animations
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const waveHeights = useRef([
-    new Animated.Value(12),
-    new Animated.Value(24),
-    new Animated.Value(36),
-    new Animated.Value(48),
-    new Animated.Value(36),
-    new Animated.Value(24),
-    new Animated.Value(12),
-  ]).current;
+  // Dynamic 19-Bar Audio Waveform Configuration
+  const BASE_WAVE_HEIGHTS = useMemo(
+    () => [
+      10, 14, 18, 24, 30, 38, 46, 54, 60, 64, 60, 54, 46, 38, 30, 24, 18, 14, 10,
+    ],
+    [],
+  );
 
-  // Animate pulse while listening
+  const waveHeights = useRef(
+    [
+      10, 14, 18, 24, 30, 38, 46, 54, 60, 64, 60, 54, 46, 38, 30, 24, 18, 14, 10,
+    ].map((h) => new Animated.Value(h)),
+  ).current;
+
+  const isSpeakingRef = useRef(false);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Smooth undulating audio waveform animation loop
+  // Quiet breathing when waiting; active physical bounce when speaking
   useEffect(() => {
-    let animLoop: Animated.CompositeAnimation | null = null;
-    if (state === "LISTENING") {
-      animLoop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.25,
-            duration: 650,
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 650,
-            useNativeDriver: true,
-          }),
-        ]),
-      );
-      animLoop.start();
-    } else {
-      pulseAnim.setValue(1);
+    if (state !== "LISTENING") {
+      BASE_WAVE_HEIGHTS.forEach((base, i) => {
+        waveHeights[i]?.setValue(base);
+      });
+      return;
     }
+
+    let step = 0;
+    const interval = setInterval(() => {
+      step += 0.28;
+      const speaking = isSpeakingRef.current;
+      const multiplier = speaking ? 1.65 : 0.45;
+
+      waveHeights.forEach((anim, i) => {
+        const base = BASE_WAVE_HEIGHTS[i] || 20;
+        const wave =
+          Math.sin(step + i * 0.42) * 0.65 +
+          Math.cos(step * 0.75 + i * 0.28) * 0.35;
+        const offset = wave * (speaking ? 28 : 8);
+        const target = Math.max(6, Math.min(74, base * multiplier + offset));
+
+        Animated.timing(anim, {
+          toValue: target,
+          duration: 75,
+          useNativeDriver: false,
+        }).start();
+      });
+    }, 75);
+
     return () => {
-      animLoop?.stop();
+      clearInterval(interval);
     };
-  }, [state, pulseAnim]);
+  }, [state, BASE_WAVE_HEIGHTS, waveHeights]);
 
   // Clean up when modal opens / closes
   useEffect(() => {
     if (visible) {
+      void loadUserCorrectionMemory();
       setState("IDLE");
       setTranscript("");
+      setLiveTranscript("");
+      isSpeakingRef.current = false;
       setCandidates([]);
       setErrorMessage("");
+      setStatusNotice(null);
       setIsQuery(false);
       setIsSaving(false);
       setEditingCandidate(null);
     } else {
+      setLiveTranscript("");
+      isSpeakingRef.current = false;
       void sessionRef.current.cancel();
     }
   }, [visible]);
@@ -151,33 +190,68 @@ export function VoiceLoggingModal({
         return;
       }
 
-      setState("PROCESSING");
-      void haptics.low();
+      const {
+        candidates: parsedCandidates,
+        isQuery: detectedQuery,
+        isNegated: detectedNegated,
+        isFutureScheduled: detectedFuture,
+        isFailedPayment: detectedFailed,
+        statusMessage,
+      } = parseVoiceTranscript(
+        text,
+        accounts,
+        categories,
+        transactions,
+        recurringPayments,
+      );
 
-      setTimeout(() => {
-        const { candidates: parsedCandidates, isQuery: detectedQuery } =
-          parseVoiceTranscript(text, accounts, categories, transactions);
+      if (detectedQuery) {
+        setIsQuery(true);
+        setState("IDLE");
+        return;
+      }
 
-        if (detectedQuery) {
-          setIsQuery(true);
-          setState("IDLE");
-          return;
-        }
+      if (detectedNegated) {
+        setStatusNotice(
+          "No expense recorded: You mentioned deciding not to make this purchase.",
+        );
+        setCandidates([]);
+        setState("IDLE");
+        return;
+      }
 
-        if (parsedCandidates.length === 0) {
-          setState("ERROR");
-          setErrorMessage(
+      if (detectedFuture) {
+        setStatusNotice(
+          "Upcoming renewal detected: Scheduled for a future date (not deducted from your current balance).",
+        );
+        setCandidates([]);
+        setState("IDLE");
+        return;
+      }
+
+      if (detectedFailed) {
+        setStatusNotice(
+          "Payment failed: The spoken transaction was reported as failed and was not recorded.",
+        );
+        setCandidates([]);
+        setState("IDLE");
+        return;
+      }
+
+      if (parsedCandidates.length === 0) {
+        setState("ERROR");
+        setErrorMessage(
+          statusMessage ||
             "Could not identify transactions from what you said. Try saying amounts and names clearly, e.g., 'Spent 450 on Swiggy and 200 on Uber'.",
-          );
-          return;
-        }
+        );
+        return;
+      }
 
-        setCandidates(parsedCandidates);
-        setState("RESULT");
-        void haptics.success();
-      }, 350);
+      setCandidates(parsedCandidates);
+      setState("RESULT");
+      void haptics.success();
     },
-    [accounts, categories, transactions],
+    [accounts, categories, transactions, recurringPayments],
   );
 
   // Start Voice Recording (Continuous mode)
@@ -185,27 +259,39 @@ export function VoiceLoggingModal({
     void haptics.selection();
     setState("LISTENING");
     setTranscript("");
+    setLiveTranscript("");
+    isSpeakingRef.current = false;
     setErrorMessage("");
+    setStatusNotice(null);
     setIsQuery(false);
 
     const started = await sessionRef.current.start({
       onStart: () => {
         setState("LISTENING");
       },
+      onSpeaking: () => {
+        isSpeakingRef.current = true;
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = setTimeout(() => {
+          isSpeakingRef.current = false;
+        }, 1000);
+      },
       onVolumeChanged: (rms) => {
-        // Adjust wave height animations based on RMS volume
-        const normalized = Math.min(Math.max((rms + 2) * 5, 10), 65);
-        waveHeights.forEach((anim, i) => {
-          const factor = 1 - Math.abs(3 - i) * 0.15;
-          Animated.timing(anim, {
-            toValue: normalized * factor,
-            duration: 100,
-            useNativeDriver: false,
-          }).start();
-        });
+        if (rms > -2 || rms > 1) {
+          isSpeakingRef.current = true;
+          if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = setTimeout(() => {
+            isSpeakingRef.current = false;
+          }, 800);
+        }
       },
       onTranscriptChange: (liveText) => {
-        setTranscript(liveText);
+        setLiveTranscript(liveText);
+        isSpeakingRef.current = true;
+        if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = setTimeout(() => {
+          isSpeakingRef.current = false;
+        }, 1200);
       },
       onError: (err) => {
         // If session is still active (recovering from pause or auto-restarting), do not switch to ERROR state
@@ -226,11 +312,29 @@ export function VoiceLoggingModal({
   const handleStopListening = async () => {
     void haptics.selection();
     setState("PROCESSING");
-    const completeTranscript = await sessionRef.current.finish();
-    setTranscript(completeTranscript);
+    setProcessingStage("FINISHING");
 
-    if (completeTranscript && completeTranscript.trim().length > 0) {
-      handleProcessTranscript(completeTranscript);
+    const completeTranscript = await sessionRef.current.finish();
+    const finalTranscript =
+      completeTranscript && completeTranscript.trim().length > 0
+        ? completeTranscript
+        : liveTranscript;
+    setTranscript(finalTranscript);
+    setLiveTranscript("");
+    isSpeakingRef.current = false;
+
+    if (finalTranscript && finalTranscript.trim().length > 0) {
+      setProcessingStage("UNDERSTANDING");
+      void haptics.selection();
+      setTimeout(() => {
+        setProcessingStage("IDENTIFYING");
+        setTimeout(() => {
+          setProcessingStage("PREPARING");
+          setTimeout(() => {
+            handleProcessTranscript(finalTranscript);
+          }, 250);
+        }, 300);
+      }, 300);
     } else {
       setState("ERROR");
       setErrorMessage(
@@ -245,6 +349,8 @@ export function VoiceLoggingModal({
     await sessionRef.current.cancel();
     setState("IDLE");
     setTranscript("");
+    setLiveTranscript("");
+    isSpeakingRef.current = false;
   };
 
   // Sample prompt tap
@@ -299,6 +405,19 @@ export function VoiceLoggingModal({
     const validAmount =
       !isNaN(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
 
+    const cleanMerchant = editMerchant.trim() || editingCandidate.merchant;
+
+    // Record user corrections locally for intelligent learning
+    if (cleanMerchant && cleanMerchant.toLowerCase() !== editingCandidate.merchant.toLowerCase()) {
+      void recordUserCorrection("merchant", editingCandidate.merchant, cleanMerchant);
+    }
+    if (editCategory && editCategory.toLowerCase() !== editingCandidate.category.toLowerCase()) {
+      void recordUserCorrection("category", cleanMerchant || editingCandidate.description, editCategory);
+    }
+    if (editAccount && editAccount !== editingCandidate.accountId) {
+      void recordUserCorrection("account", cleanMerchant || "account", editAccount);
+    }
+
     void haptics.success();
     setCandidates((prev) =>
       prev.map((c) => {
@@ -306,7 +425,7 @@ export function VoiceLoggingModal({
           return {
             ...c,
             amount: validAmount,
-            merchant: editMerchant.trim() || c.merchant,
+            merchant: cleanMerchant,
             description: editDescription.trim() || c.description,
             category: editCategory || c.category,
             accountId: editAccount || undefined,
@@ -368,29 +487,19 @@ export function VoiceLoggingModal({
     }
   };
 
-  if (!visible) {
-    return null;
-  }
-
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropColor="rgba(0, 0, 0, 0.6)"
+      sheetStyle={[
+        styles.modalContainer,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom, 20),
+        },
+      ]}
     >
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-        <View
-          style={[
-            styles.modalContainer,
-            {
-              backgroundColor: colors.surface,
-              paddingBottom: Math.max(insets.bottom, 20),
-            },
-          ]}
-        >
           {/* Header */}
           <View style={styles.headerRow}>
             <View
@@ -433,6 +542,30 @@ export function VoiceLoggingModal({
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.idleContainer}
             >
+              {statusNotice && (
+                <View
+                  style={[
+                    styles.queryWarningCard,
+                    {
+                      backgroundColor: `${colors.primary}15`,
+                      borderColor: `${colors.primary}35`,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name="info"
+                    size={18}
+                    color={colors.primary}
+                  />
+                  <Text style={[styles.queryWarningText, { color: colors.fg, flex: 1 }]}>
+                    {statusNotice}
+                  </Text>
+                  <Pressable onPress={() => setStatusNotice(null)} hitSlop={6}>
+                    <Feather name="x" size={14} color={colors.fgMuted} />
+                  </Pressable>
+                </View>
+              )}
+
               {isQuery && (
                 <View
                   style={[
@@ -523,51 +656,8 @@ export function VoiceLoggingModal({
           {/* STATE 2: LISTENING */}
           {state === "LISTENING" && (
             <View style={styles.listeningContainer}>
-              {/* Status pill */}
-              <View
-                style={[
-                  styles.listeningBadge,
-                  { backgroundColor: `${colors.error || "#EF4444"}18` },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.pulsingDot,
-                    { backgroundColor: colors.error || "#EF4444" },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.listeningBadgeText,
-                    { color: colors.error || "#EF4444" },
-                  ]}
-                >
-                  Listening...
-                </Text>
-              </View>
-
-              {/* Pulsing Mic with Animated Waveform */}
+              {/* Dynamic Audio Waveform (moves actively when speaking) */}
               <View style={styles.waveformContainer}>
-                <Animated.View
-                  style={[
-                    styles.pulsingMicWrapper,
-                    {
-                      transform: [{ scale: pulseAnim }],
-                      backgroundColor: `${colors.primary}20`,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.listeningInnerMic,
-                      { backgroundColor: colors.primary },
-                    ]}
-                  >
-                    <Feather name="mic" size={32} color={colors.onPrimary} />
-                  </View>
-                </Animated.View>
-
-                {/* Vertical audio wave bars */}
                 <View style={styles.waveBarsRow}>
                   {waveHeights.map((hAnim, i) => (
                     <Animated.View
@@ -584,27 +674,68 @@ export function VoiceLoggingModal({
                 </View>
               </View>
 
-              {/* Streaming Transcript Preview */}
+              {/* Real-Time Live Transcript Display */}
               <View
                 style={[
                   styles.liveTranscriptCard,
                   {
                     backgroundColor: colors.canvas,
-                    borderColor: colors.border,
+                    borderColor: liveTranscript ? `${colors.primary}60` : colors.divider,
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.liveTranscriptText,
-                    {
-                      color: transcript ? colors.fg : colors.fgSubtle,
-                    },
-                  ]}
-                  numberOfLines={4}
+                <ScrollView
+                  style={{ maxHeight: 110 }}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={{
+                    flexGrow: 1,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    paddingVertical: spacing[1],
+                  }}
                 >
-                  {transcript || "Listening to your voice..."}
-                </Text>
+                  {liveTranscript ? (
+                    <Text
+                      style={[
+                        styles.liveTranscriptText,
+                        {
+                          color: colors.fg,
+                          textAlign: "center",
+                          fontWeight: fontWeight.semibold,
+                          fontSize: fontSize.base,
+                          lineHeight: 24,
+                        },
+                      ]}
+                    >
+                      &ldquo;{liveTranscript}&rdquo;
+                    </Text>
+                  ) : (
+                    <View style={{ alignItems: "center", gap: 4 }}>
+                      <Text
+                        style={[
+                          styles.liveTranscriptPlaceholder,
+                          {
+                            color: colors.fg,
+                            fontWeight: fontWeight.medium,
+                            fontSize: fontSize.sm,
+                            textAlign: "center",
+                          },
+                        ]}
+                      >
+                        Listening... Speak your expenses naturally
+                      </Text>
+                      <Text
+                        style={{
+                          color: colors.fgMuted,
+                          fontSize: fontSize.xs,
+                          textAlign: "center",
+                        }}
+                      >
+                        e.g. &ldquo;Spent 250 on petrol and 100 for snacks&rdquo;
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
               </View>
 
               {/* Control Action Buttons */}
@@ -654,15 +785,21 @@ export function VoiceLoggingModal({
             </View>
           )}
 
-          {/* STATE 3: PROCESSING */}
+          {/* STATE 3: PROCESSING (Wispr Flow-inspired sequential stages) */}
           {state === "PROCESSING" && (
             <View style={styles.processingContainer}>
               <PremiumLoader size="large" color={colors.primary} />
               <Text style={[styles.processingTitle, { color: colors.fg }]}>
-                Understanding transactions...
+                {processingStage === "FINISHING" && "Finishing recording..."}
+                {processingStage === "UNDERSTANDING" && "Understanding your voice..."}
+                {processingStage === "IDENTIFYING" && "Identifying expenses..."}
+                {processingStage === "PREPARING" && "Preparing your transactions..."}
               </Text>
               <Text style={[styles.processingSub, { color: colors.fgMuted }]}>
-                Extracting amounts, merchants & categories
+                {processingStage === "FINISHING" && "Flushing trailing audio buffer safely"}
+                {processingStage === "UNDERSTANDING" && "Processing English, Hindi & Hinglish speech"}
+                {processingStage === "IDENTIFYING" && "Extracting amounts, payees and dates"}
+                {processingStage === "PREPARING" && "Verifying accounts and checking duplicate records"}
               </Text>
             </View>
           )}
@@ -670,6 +807,43 @@ export function VoiceLoggingModal({
           {/* STATE 4: RESULT CANDIDATES REVIEW */}
           {state === "RESULT" && (
             <View style={{ flex: 1 }}>
+              {/* Captured speech transcript banner */}
+              {transcript ? (
+                <View
+                  style={[
+                    styles.capturedTranscriptBanner,
+                    {
+                      backgroundColor: colors.surfaceRecessed,
+                      borderColor: colors.divider,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name="message-square"
+                    size={14}
+                    color={colors.primary}
+                    style={{ marginTop: 2 }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.capturedTranscriptLabel,
+                        { color: colors.fgMuted },
+                      ]}
+                    >
+                      WHAT YOU SAID
+                    </Text>
+                    <Text
+                      style={[
+                        styles.capturedTranscriptText,
+                        { color: colors.fg },
+                      ]}
+                    >
+                      &ldquo;{transcript}&rdquo;
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
               {/* Review Summary Bar */}
               <View style={styles.resultSummaryBar}>
                 <View>
@@ -744,8 +918,10 @@ export function VoiceLoggingModal({
                           )}
                         </Pressable>
 
-                        <CategoryVisual
-                          categoryName={cand.category}
+                        <MerchantLogo
+                          merchant={cand.merchant}
+                          description={cand.description}
+                          category={cand.category}
                           size="small"
                         />
 
@@ -1284,9 +1460,7 @@ export function VoiceLoggingModal({
               </KeyboardAvoidingView>
             </Modal>
           )}
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -1409,51 +1583,20 @@ const styles = StyleSheet.create({
   // LISTENING State
   listeningContainer: {
     alignItems: "center",
-    paddingVertical: spacing[4],
-  },
-  listeningBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: spacing[3],
-    paddingVertical: 5,
-    borderRadius: radius.full,
-    marginBottom: spacing[4],
-  },
-  pulsingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  listeningBadgeText: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.bold,
+    paddingVertical: spacing[3],
   },
   waveformContainer: {
     alignItems: "center",
     justifyContent: "center",
-    height: 140,
-  },
-  pulsingMicWrapper: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  listeningInnerMic: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    alignItems: "center",
-    justifyContent: "center",
+    height: 100,
+    marginVertical: spacing[3],
   },
   waveBarsRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: 6,
-    height: 50,
-    marginTop: spacing[3],
+    height: 80,
   },
   waveBar: {
     width: 4,
@@ -1461,18 +1604,22 @@ const styles = StyleSheet.create({
   },
   liveTranscriptCard: {
     width: "100%",
-    minHeight: 70,
+    minHeight: 85,
+    maxHeight: 125,
     padding: spacing[3],
-    borderRadius: radius.md,
-    borderWidth: 1,
-    marginTop: spacing[4],
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    marginVertical: spacing[3],
     justifyContent: "center",
   },
   liveTranscriptText: {
-    fontSize: fontSize.sm,
-    fontStyle: "italic",
+    fontSize: fontSize.base,
     textAlign: "center",
-    lineHeight: 20,
+    lineHeight: 24,
+  },
+  liveTranscriptPlaceholder: {
+    fontSize: fontSize.sm,
+    textAlign: "center",
   },
   listeningActionsRow: {
     flexDirection: "row",
@@ -1527,6 +1674,26 @@ const styles = StyleSheet.create({
   },
 
   // RESULT State
+  capturedTranscriptBanner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing[2],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    marginBottom: spacing[3],
+  },
+  capturedTranscriptLabel: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  capturedTranscriptText: {
+    fontSize: fontSize.sm,
+    lineHeight: 18,
+    fontStyle: "italic",
+  },
   resultSummaryBar: {
     flexDirection: "row",
     alignItems: "center",

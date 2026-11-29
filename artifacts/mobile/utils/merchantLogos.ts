@@ -99,3 +99,7 @@ export function getBankLogo(accountName: string): BankLogo {
     color: '#A5AAA3',
   };
 }
+
+// Re-export smart merchant logo resolver functions & types
+export * from "./merchantLogoResolver";
+

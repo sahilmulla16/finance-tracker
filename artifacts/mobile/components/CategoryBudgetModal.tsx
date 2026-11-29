@@ -12,10 +12,12 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { fontSize, fontWeight, radius, spacing } from "@/constants/tokens";
 import { money } from "@/utils/format";
 import { CategoryVisual } from "@/components/ui/CategoryVisual";
+import { BottomSheetModal } from "@/components/ui";
 import { haptics } from "@/utils/haptics";
 import { Currency } from "@/context/FinanceContext";
 
@@ -43,6 +45,7 @@ export function CategoryBudgetModal({
   categoryExpenses = {},
 }: CategoryBudgetModalProps) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [localBudgets, setLocalBudgets] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -157,19 +160,19 @@ export function CategoryBudgetModal({
   };
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+      onClose={onClose}
+      avoidKeyboard
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      sheetStyle={[
+        styles.modalCard,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: Math.max(insets.bottom + 16, 24),
+        },
+      ]}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.modalBackdrop}
-      >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-        <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
           {/* Header */}
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
@@ -396,9 +399,7 @@ export function CategoryBudgetModal({
               </Text>
             </Pressable>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 

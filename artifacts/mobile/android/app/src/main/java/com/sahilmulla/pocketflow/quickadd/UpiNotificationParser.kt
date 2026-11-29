@@ -75,19 +75,57 @@ object UpiNotificationParser {
         "com.truecaller"                    // Truecaller
     )
 
-    // Rejection keywords: Failed / Cancelled
-    private val FAILED_PATTERNS = listOf(
-        Pattern.compile("\\b(failed|decline|declined|unsuccessful|cancelled|canceled|timed?\\s*out)\\b", Pattern.CASE_INSENSITIVE)
+    // Rejection keywords: Failed / Cancelled / Declined
+    val FAILED_PATTERNS = listOf(
+        Pattern.compile("\\b(failed|decline|declined|unsuccessful|cancelled|canceled|timed?\\s*out|payment\\s+declined|txn\\s+declined|transaction\\s+declined|expired|not\\s+permitted|insufficient\\s+funds?)\\b", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("\\b(?:payment\\s+of\\s+.*?failed|failed\\s+payment|could\\s+not\\s+be\\s+processed|has\\s+not\\s+been\\s+debited|not\\s+debited|not\\s+credited)\\b", Pattern.CASE_INSENSITIVE)
     )
 
-    // Rejection keywords: Collect requests / Reminders / Promos
-    private val REQUEST_PATTERNS = listOf(
-        Pattern.compile("\\b(collect\\s+request|payment\\s+requested|money\\s+requested|request\\s+from|mandate\\s+created|reminder\\s*:|reminder\\b)", Pattern.CASE_INSENSITIVE),
-        Pattern.compile("\\b(apply\\s+now|pre[- ]approved|personal\\s+loan|low\\s+emi|interest\\s+rate)\\b", Pattern.CASE_INSENSITIVE)
+    // Rejection keywords: Pending / Processing (no completed financial movement yet)
+    val PENDING_PATTERNS = listOf(
+        Pattern.compile("\\b(?:payment\\s+(?:is\\s+)?pending|transaction\\s+(?:is\\s+)?pending|pending\\s+with\\s+bank|processing|under\\s+processing|in-process|initiated|under\\s+review|auth\\s+hold|hold\\s+placed)\\b", Pattern.CASE_INSENSITIVE)
+    )
+
+    // Rejection keywords: Collect requests / Reminders / Pre-debit alerts
+    val REQUEST_PATTERNS = listOf(
+        Pattern.compile("\\b(collect\\s+request|payment\\s+requested|money\\s+requested|request\\s+from|mandate\\s+created|reminder\\s*:|reminder\\b|pre[- ]?debit\\s+(?:alert|notice|notification)|autopay\\s+reminder|will\\s+be\\s+debited\\s+on|scheduled\\s+to\\s+be\\s+debited|mandate\\s+autopay\\s+scheduled)\\b", Pattern.CASE_INSENSITIVE)
+    )
+
+    // Rejection keywords: Promotional, Conditional & Marketing offers (Configurable rule-based exclusion layer)
+    val PROMOTIONAL_PATTERNS = listOf(
+        // Up to / Upto amounts
+        Pattern.compile("\\b(?:get|earn|win|enjoy|grab|avail|claim|receive|stand\\s+to\\s+win)?\\s*(?:up\\s*to|upto)\\s*(?:rs\\.?|inr|₹)?\\s*[\\d,]+", Pattern.CASE_INSENSITIVE),
+        // Earn/Get/Win/Claim/Avail cashback or rewards
+        Pattern.compile("\\b(?:earn|get|win|grab|avail|claim|enjoy|eligible\\s+for|chance\\s+to\\s+win|could\\s+earn|can\\s+earn)\\s+(?:a\\s+)?(?:flat\\s+)?(?:assured\\s+)?(?:extra\\s+)?(?:instant\\s+)?(?:upto\\s+|up\\s*to\\s+)?(?:rs\\.?|inr|₹)?\\s*[\\d,]*\\s*(?:cashback|rewards?|scratch\\s*card|voucher|discount|coupon|points?)\\b", Pattern.CASE_INSENSITIVE),
+        // Cashback / reward / voucher offers
+        Pattern.compile("\\b(?:cashback|rewards?|voucher|scratch\\s*card|bonus)\\s+(?:offer|upto|up\\s*to|worth|of\\s+upto|of\\s+up\\s*to|alert)\\b", Pattern.CASE_INSENSITIVE),
+        // Refer and earn / referral rewards
+        Pattern.compile("\\b(?:refer\\s+and\\s+earn|refer\\s+(?:a\\s+)?friend|for\\s+(?:every|each)\\s+referral|referral\\s+(?:reward|bonus|earning|cashback)|invite\\s+(?:friends?|and\\s+earn))\\b", Pattern.CASE_INSENSITIVE),
+        // Win / Claim rewards
+        Pattern.compile("\\b(?:win\\s+rewards?|claim\\s+your\\s+reward|claim\\s+(?:now|your|cashback|voucher|bonus)|win\\s+(?:cashback|rewards?|scratch\\s*card|bumper|prizes?)|unlock\\s+rewards?)\\b", Pattern.CASE_INSENSITIVE),
+        // Special / Limited-time offers
+        Pattern.compile("\\b(?:special\\s+offer|limited[- ]time\\s+offer|festive\\s+offer|exclusive\\s+offer|mega\\s+offer|bumper\\s+offer|promotional\\s+offer)\\b", Pattern.CASE_INSENSITIVE),
+        // Avail / Eligible for cashback
+        Pattern.compile("\\b(?:avail\\s+cashback|eligible\\s+for\\s+(?:cashback|reward|offer|loan)|you\\s+could\\s+earn|you\\s+can\\s+earn|stand\\s+a\\s+chance)\\b", Pattern.CASE_INSENSITIVE),
+        // Rewards / Cashback worth
+        Pattern.compile("\\b(?:rewards?|cashback|voucher|gift\\s+card|coupons?|prizes?|bonus)\\s+worth\\s+(?:rs\\.?|inr|₹)?\\s*[\\d,]+", Pattern.CASE_INSENSITIVE),
+        // Conditional triggers: next / first transaction or order
+        Pattern.compile("\\b(?:on\\s+(?:your\\s+)?(?:next|first)\\s+(?:transaction|order|recharge|payment|purchase|bill|transfer))\\b", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("\\b(?:on\\s+orders?\\s+(?:above|of|worth)|on\\s+minimum\\s+(?:spend|order|transaction|recharge|payment)\\s+of)\\b", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("\\b(?:use\\s+code|promo\\s+code|coupon\\s+code|apply\\s+coupon)\\b", Pattern.CASE_INSENSITIVE),
+        // Loans / Pre-approved marketing
+        Pattern.compile("\\b(?:apply\\s+now|pre[- ]approved|personal\\s+loan|instant\\s+loan|credit\\s+limit\\s+increase|low\\s+emi|interest\\s+rate|zero\\s+processing\\s+fee|congratulations!\\s*you\\s+are\\s+eligible)\\b", Pattern.CASE_INSENSITIVE)
+    )
+
+    // Rejection keywords: Non-transaction informational notices (limit notices, bill due reminders without debit/credit)
+    val INFORMATIONAL_PATTERNS = listOf(
+        Pattern.compile("\\b(?:daily\\s+(?:upi\\s+)?(?:transfer\\s+)?limit|transfer\\s+limit|credit\\s+limit\\s+is|available\\s+limit|card\\s+limit)\\b", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("\\b(?:bill\\s+(?:generated|due|statement)|due\\s+date|due\\s+on|minimum\\s+amount\\s+due|statement\\s+generated)\\b", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("\\b(?:pay\\s+(?:rs\\.?|inr|₹)?\\s*[\\d,]+\\s+(?:before|by|due)|due\\s+amount|bill\\s+amount)\\b", Pattern.CASE_INSENSITIVE)
     )
 
     // Rejection keywords: Authentication / OTP messages
-    private val OTP_PATTERNS = listOf(
+    val OTP_PATTERNS = listOf(
         Pattern.compile("\\b(?:is\\s+(?:your\\s+)?otp|otp\\s+(?:for|is)|use\\s+otp|enter\\s+otp|otp\\s*[:#-]?\\s*\\d+|your\\s+otp\\s+for|verification\\s+code|login\\s+code|one\\s*time\\s*password)\\b", Pattern.CASE_INSENSITIVE)
     )
 
@@ -104,12 +142,12 @@ object UpiNotificationParser {
 
     // Incoming credit keywords (used when not a refund or debit)
     private val CREDIT_PATTERNS = listOf(
-        Pattern.compile("\\b(?:credited\\s+to|credited\\s+with|credited\\s+in|has\\s+been\\s+credited|is\\s+credited|credited|amount\\s+credited|money\\s+received|received\\s+₹|received\\s+rs|received\\s+in|received\\s+into|received\\s+from|deposited\\s+(?:in|into|to)|deposited|salary\\s+credited|salary|added\\s+to\\s+(?:your\\s+)?(?:account|wallet))\\b", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("\\b(?:credited\\s+(?:to|with|in|by|for)|has\\s+been\\s+credited|is\\s+credited|credited|amount\\s+credited|money\\s+received|payment\\s+received|amount\\s+received|funds?\\s+received|received\\s+(?:rs\\.?|inr|₹)|(?:rs\\.?|inr|₹)?\\s*[\\d,.]+\\s+received|received\\s+in|received\\s+into|received\\s+from|you(?:'ve|\\s+have)?\\s+received|deposited\\s+(?:in|into|to)|deposited|salary\\s+credited|salary|added\\s+to\\s+(?:your\\s+)?(?:account|wallet)|sent\\s+you|sent\\s+to\\s+you|sent\\s+by|transfer\\s+from|by\\s+transfer\\s+from|inward\\s+transfer)\\b", Pattern.CASE_INSENSITIVE)
     )
 
     // Confirmation of outgoing debit
     private val DEBIT_PATTERNS = listOf(
-        Pattern.compile("\\b(debited\\s+by|debited\\s+for|debited\\s+with|debited\\s+from|debited|has\\s+been\\s+debited|is\\s+debited|a/c\\s+.*debited|acct?\\s+.*debited|account\\s+.*debited|paid|spent|sent|transferred|transfer\\s+to|payment\\s+of|purchase|purchased|order\\s+of|order\\s+successful|was\\s+successful|UPI\\s+payment\\s+to|withdrawn|withdrew|charged|billed|deducted)\\b", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("\\b(debited\\s+by|debited\\s+for|debited\\s+with|debited\\s+from|debited|has\\s+been\\s+debited|is\\s+debited|a/c\\s+.*debited|acct?\\s+.*debited|account\\s+.*debited|paid|spent|sent\\s+to|sent\\s+(?:rs\\.?|inr|₹)?\\s*[\\d,]+.*?\\bto\\b|transferred\\s+to|transfer\\s+to|payment\\s+of|purchase|purchased|order\\s+of|order\\s+successful|was\\s+successful|UPI\\s+payment\\s+to|withdrawn|withdrew|charged|billed|deducted)\\b", Pattern.CASE_INSENSITIVE)
     )
 
     // Available balance extraction: e.g. "Avail Bal: Rs 15,400.50", "Avl Bal Rs 25,000", "Available balance in A/c ... is Rs 15,400"
@@ -256,34 +294,71 @@ object UpiNotificationParser {
         val combined = pieces.joinToString(" ").trim()
         if (combined.isEmpty()) return null
 
-        // 1. Rejection: Failed / Cancelled
+        // 1. Rejection: Failed / Cancelled / Declined payments
         for (pattern in FAILED_PATTERNS) {
             if (pattern.matcher(combined).find()) {
                 return null
             }
         }
 
-        // 2. Rejection: Collect requests / Reminders / Loans
+        // 2. Rejection: Pending / Processing payments (no completed movement)
+        for (pattern in PENDING_PATTERNS) {
+            if (pattern.matcher(combined).find()) {
+                return null
+            }
+        }
+
+        // 3. Rejection: Collect requests / Reminders
         for (pattern in REQUEST_PATTERNS) {
             if (pattern.matcher(combined).find()) {
                 return null
             }
         }
 
-        // 3. Rejection: Authentication OTPs
+        // 4. Rejection: Authentication OTPs
         for (pattern in OTP_PATTERNS) {
             if (pattern.matcher(combined).find()) {
                 return null
             }
         }
 
-        // 4. Direction Classification: REFUND, TRANSFER, EXPENSE, INCOME
+        // 5. Verification: Completed Cashback Credit vs Promotional Offers
+        val hasCompletedCashbackEvidence = Regex("(?i)\\bcashback\\b").containsMatchIn(combined) &&
+            Regex("(?i)\\b(?:credited\\s+(?:to|in|with|back)|has\\s+been\\s+credited|is\\s+credited|received\\s+in\\s+(?:your\\s+)?(?:account|wallet)|added\\s+to\\s+(?:your\\s+)?(?:account|wallet))\\b").containsMatchIn(combined)
+
+        val hasPromotionalConditionalTriggers = Regex("(?i)\\b(?:get\\s+(?:up\\s*to|upto)|up\\s*to|upto|earn|win|grab|avail|claim|eligible|refer|stand\\s+to|chance\\s+to|could\\s+earn|can\\s+earn|on\\s+(?:your\\s+)?next|on\\s+next|on\\s+first|scratch\\s*card|spin\\s+and\\s+win|use\\s+code)\\b").containsMatchIn(combined)
+
+        val isCompletedCashbackCredit = hasCompletedCashbackEvidence && !hasPromotionalConditionalTriggers
+
+        // If not a verified completed cashback credit, reject any promotional / marketing offer
+        if (!isCompletedCashbackCredit) {
+            for (pattern in PROMOTIONAL_PATTERNS) {
+                if (pattern.matcher(combined).find()) {
+                    return null
+                }
+            }
+        }
+
+        // 6. Evidence Validation: Non-transaction informational notices (limit notices, bill reminders without payment)
+        val hasDebitCreditAction = Regex("(?i)\\b(?:debited|credited|paid|spent|sent|transferred|withdrawn|refunded|charged|deducted|received|deposited|salary\\s+credited|payment\\s+of\\s+.*?\\s+was\\s+successful|order\\s+of\\s+.*?\\s+was\\s+successful|payment\\s+successful)\\b").containsMatchIn(combined) || isCompletedCashbackCredit
+        if (!hasDebitCreditAction) {
+            return null
+        }
+        for (pattern in INFORMATIONAL_PATTERNS) {
+            if (pattern.matcher(combined).find()) {
+                return null
+            }
+        }
+
+        // 7. Direction Classification: REFUND, TRANSFER, EXPENSE, INCOME
         var direction = "EXPENSE"
         var isRefund = false
-        for (pattern in REFUND_PATTERNS) {
-            if (pattern.matcher(combined).find()) {
-                isRefund = true
-                break
+        if (!isCompletedCashbackCredit) {
+            for (pattern in REFUND_PATTERNS) {
+                if (pattern.matcher(combined).find()) {
+                    isRefund = true
+                    break
+                }
             }
         }
 
@@ -346,7 +421,9 @@ object UpiNotificationParser {
             }
         }
 
-        if (isRefund) {
+        if (isCompletedCashbackCredit) {
+            direction = "INCOME"
+        } else if (isRefund) {
             direction = "REFUND"
         } else if (isTransfer) {
             direction = "TRANSFER"
@@ -355,9 +432,11 @@ object UpiNotificationParser {
         } else if (isDebit && !isCredit) {
             direction = "EXPENSE"
         } else if (isCredit && isDebit) {
-            if (Pattern.compile("\\b(?:credited\\s+to\\s+your\\s+account|received\\s+.*\\bfrom|salary\\s+credited)\\b", Pattern.CASE_INSENSITIVE).matcher(combined).find()) {
+            val isDominantCredit = Pattern.compile("\\b(?:credited\\s+(?:to|by|with|in|for)|received|salary\\s+credited|sent\\s+you|payment\\s+received|amount\\s+received|funds?\\s+received|transfer\\s+from|by\\s+transfer\\s+from)\\b", Pattern.CASE_INSENSITIVE).matcher(combined).find()
+            val isDominantDebit = Pattern.compile("\\b(?:debited\\s+from\\s+your\\s+account|spent\\s+at|paid\\s+to|sent\\s+to)\\b", Pattern.CASE_INSENSITIVE).matcher(combined).find()
+            if (isDominantCredit && !isDominantDebit) {
                 direction = "INCOME"
-            } else if (Pattern.compile("\\b(?:debited\\s+from\\s+your\\s+account|spent\\s+at|paid\\s+to)\\b", Pattern.CASE_INSENSITIVE).matcher(combined).find()) {
+            } else if (isDominantDebit && !isDominantCredit) {
                 direction = "EXPENSE"
             } else {
                 return null
@@ -398,9 +477,74 @@ object UpiNotificationParser {
             }
         }
 
-        // 7. Extract Merchant / Recipient
-        var merchant = ""
         val isSms = isSmsPackage(packageName)
+
+        // 7. Extract Reference ID / RRN / UTR (optional, for persistent deduplication)
+        var reference: String? = null
+        for (pattern in REF_PATTERNS) {
+            val matcher = pattern.matcher(combined)
+            if (matcher.find()) {
+                reference = matcher.group(1)?.trim()
+                break
+            }
+        }
+
+        // 8. Extract Card Last-4 or Account Suffix
+        var cardLast4: String? = null
+        for (pattern in CARD_SUFFIX_PATTERNS) {
+            val matcher = pattern.matcher(combined)
+            if (matcher.find()) {
+                val rawMatch = matcher.group(1)?.trim()
+                if (!rawMatch.isNullOrEmpty()) {
+                    cardLast4 = if (rawMatch.length > 4) rawMatch.takeLast(4) else rawMatch
+                    break
+                }
+            }
+        }
+
+        var accountSuffix: String? = transferFromSuffix
+        if (cardLast4 == null && accountSuffix.isNullOrBlank()) {
+            for (pattern in ACCOUNT_SUFFIX_PATTERNS) {
+                val matcher = pattern.matcher(combined)
+                if (matcher.find()) {
+                    val rawMatch = matcher.group(1)?.trim()
+                    if (!rawMatch.isNullOrEmpty()) {
+                        accountSuffix = if (rawMatch.length > 4) rawMatch.takeLast(4) else rawMatch
+                        break
+                    }
+                }
+            }
+        }
+
+        // 9. Extract Bank Name (resolved BEFORE merchant naming so bankName is in scope)
+        var bankName: String? = transferFromBank
+        if (bankName.isNullOrBlank()) {
+            // (a) From explicit bank signature / text in message
+            for (pattern in BANK_SIGNATURE_PATTERNS) {
+                val matcher = pattern.matcher(combined)
+                if (matcher.find()) {
+                    val matched = matcher.group(1)?.trim()
+                    bankName = canonicalBankName(matched)
+                    if (bankName != null) break
+                }
+            }
+
+            // (b) From SMS sender header / title (e.g. VK-MAHABK, BP-SBIINB)
+            if (bankName == null && isSms) {
+                val senderBank = canonicalBankName(title)
+                if (senderBank != null && senderBank != title.trim()) {
+                    bankName = senderBank
+                }
+            }
+
+            // (c) From dedicated banking package name (NOT UPI apps like GPay/PhonePe)
+            if (bankName == null && !isSms) {
+                bankName = BANK_PACKAGE_MAP[packageName]
+            }
+        }
+
+        // 10. Extract Merchant / Recipient
+        var merchant = ""
 
         if (direction == "TRANSFER") {
             merchant = if (!transferToBank.isNullOrBlank()) "Transfer to $transferToBank" else "Account Transfer"
@@ -416,16 +560,32 @@ object UpiNotificationParser {
                 merchant = "Refund"
             }
         } else if (direction == "INCOME") {
-            if (combined.contains("salary", ignoreCase = true)) {
+            if (isCompletedCashbackCredit || combined.contains("cashback", ignoreCase = true)) {
+                merchant = "Cashback"
+            } else if (combined.contains("salary", ignoreCase = true)) {
                 merchant = "Salary"
             } else {
-                val senderRegex = Regex("(?i)\\b(?:from|received\\s+from|by\\s+transfer\\s+from|sent\\s+by)\\s+([A-Za-z0-9\\s&'@._-]{2,40}?)(?:\\s+via|\\s+through|\\s+using|\\s+on|\\s+dated|\\s+a/c|\\s+account|\\.|,|$MERCHANT_BOUNDARY|credited)")
-                val sMatch = senderRegex.find(combined)
-                if (sMatch != null) {
-                    val cand = sMatch.groupValues[1].trim()
+                // 1. Check for "<Sender> sent you" pattern (e.g. "Rahul Sharma sent you ₹500")
+                val sentYouRegex = Regex("(?i)\\b([A-Za-z0-9\\s&'@._-]{2,40}?)\\s+sent\\s+you\\b")
+                val syMatch = sentYouRegex.find(combined)
+                if (syMatch != null) {
+                    val cand = syMatch.groupValues[1].trim()
                     val cleaned = sanitizeMerchantName(cand)
                     if (cleaned.isNotBlank() && cleaned.length >= 2 && !cleaned.contains("bank", ignoreCase = true)) {
                         merchant = cleaned
+                    }
+                }
+
+                // 2. Check for "from <Sender>" / "by transfer from <Sender>"
+                if (merchant.isBlank()) {
+                    val senderRegex = Regex("(?i)\\b(?:from|received\\s+from|by\\s+transfer\\s+from|transfer\\s+from|sent\\s+by)\\s+([A-Za-z0-9\\s&'@._-]{2,40}?)(?:\\s+via|\\s+through|\\s+using|\\s+on|\\s+dated|\\s+a/c|\\s+account|\\.|,|$MERCHANT_BOUNDARY|credited)")
+                    val sMatch = senderRegex.find(combined)
+                    if (sMatch != null) {
+                        val cand = sMatch.groupValues[1].trim()
+                        val cleaned = sanitizeMerchantName(cand)
+                        if (cleaned.isNotBlank() && cleaned.length >= 2 && !cleaned.contains("bank", ignoreCase = true)) {
+                            merchant = cleaned
+                        }
                     }
                 }
                 if (merchant.isBlank()) {
@@ -482,70 +642,6 @@ object UpiNotificationParser {
                         "Expense"
                     }
                 }
-            }
-        }
-
-        // 8. Extract Reference ID / RRN / UTR (optional, for persistent deduplication)
-        var reference: String? = null
-        for (pattern in REF_PATTERNS) {
-            val matcher = pattern.matcher(combined)
-            if (matcher.find()) {
-                reference = matcher.group(1)?.trim()
-                break
-            }
-        }
-
-        // 9. Extract Card Last-4 or Account Suffix
-        var cardLast4: String? = null
-        for (pattern in CARD_SUFFIX_PATTERNS) {
-            val matcher = pattern.matcher(combined)
-            if (matcher.find()) {
-                val rawMatch = matcher.group(1)?.trim()
-                if (!rawMatch.isNullOrEmpty()) {
-                    cardLast4 = if (rawMatch.length > 4) rawMatch.takeLast(4) else rawMatch
-                    break
-                }
-            }
-        }
-
-        var accountSuffix: String? = transferFromSuffix
-        if (cardLast4 == null && accountSuffix.isNullOrBlank()) {
-            for (pattern in ACCOUNT_SUFFIX_PATTERNS) {
-                val matcher = pattern.matcher(combined)
-                if (matcher.find()) {
-                    val rawMatch = matcher.group(1)?.trim()
-                    if (!rawMatch.isNullOrEmpty()) {
-                        accountSuffix = if (rawMatch.length > 4) rawMatch.takeLast(4) else rawMatch
-                        break
-                    }
-                }
-            }
-        }
-
-        // 10. Extract Bank Name
-        var bankName: String? = transferFromBank
-        if (bankName.isNullOrBlank()) {
-            // (a) From explicit bank signature / text in message
-            for (pattern in BANK_SIGNATURE_PATTERNS) {
-                val matcher = pattern.matcher(combined)
-                if (matcher.find()) {
-                    val matched = matcher.group(1)?.trim()
-                    bankName = canonicalBankName(matched)
-                    if (bankName != null) break
-                }
-            }
-
-            // (b) From SMS sender header / title (e.g. VK-MAHABK, BP-SBIINB)
-            if (bankName == null && isSms) {
-                val senderBank = canonicalBankName(title)
-                if (senderBank != null && senderBank != title.trim()) {
-                    bankName = senderBank
-                }
-            }
-
-            // (c) From dedicated banking package name (NOT UPI apps like GPay/PhonePe)
-            if (bankName == null && !isSms) {
-                bankName = BANK_PACKAGE_MAP[packageName]
             }
         }
 

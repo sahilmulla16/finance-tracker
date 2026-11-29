@@ -15,6 +15,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { spacing, radius, fontWeight } from "@/constants/tokens";
 import { MascotGuide } from "@/components/MascotGuide";
+import { AnimatedOnboardingHeadline } from "@/components/onboarding/AnimatedOnboardingHeadline";
 import { useColors } from "@/hooks/useColors";
 import { useFinance } from "@/context/FinanceContext";
 
@@ -24,6 +25,7 @@ interface SmartAutoTrackOnboardingStepProps {
   onContinue: () => void;
   onSkip: () => void;
   onOpenTutorial?: () => void;
+  active?: boolean;
 }
 
 /**
@@ -107,6 +109,7 @@ export function SmartAutoTrackOnboardingStep({
   onContinue,
   onSkip,
   onOpenTutorial,
+  active = true,
 }: SmartAutoTrackOnboardingStepProps) {
   const colors = useColors();
   const isDark = colors.isDark;
@@ -546,22 +549,19 @@ export function SmartAutoTrackOnboardingStep({
 
       {/* Typography Zone */}
       <View style={styles.textZone}>
-        <Text
+        <AnimatedOnboardingHeadline
+          text="Your expenses, tracked smarter."
+          description="Let Zeno keep track of your spending so you can focus on what matters."
           style={[
             styles.titleText,
             { color: isDark ? "#FFFFFF" : "#101C3D" },
           ]}
-        >
-          Your expenses, tracked smarter.
-        </Text>
-        <Text
-          style={[
+          descriptionStyle={[
             styles.subtitleText,
             { color: isDark ? "#9AA5A0" : "#5B6575" },
           ]}
-        >
-          Let Zeno keep track of your spending so you can focus on what matters.
-        </Text>
+          active={active}
+        />
       </View>
 
       {/* Bottom CTA Zone */}
@@ -795,21 +795,22 @@ const styles = StyleSheet.create({
   textZone: {
     alignItems: "center",
     paddingHorizontal: spacing[3],
-    marginVertical: spacing[3],
+    marginVertical: spacing[2],
   },
   titleText: {
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "800",
     textAlign: "center",
     letterSpacing: -0.5,
     marginBottom: spacing[2],
-    lineHeight: 32,
+    lineHeight: 34,
   },
   subtitleText: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 14.5,
+    lineHeight: 21,
     textAlign: "center",
-    maxWidth: 310,
+    maxWidth: 320,
+    alignSelf: "center",
   },
   bottomCtaZone: {
     width: "100%",

@@ -24,7 +24,7 @@ import {
   fontWeight,
   lineHeight,
 } from "@/constants/tokens";
-import { BankLogo, CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import { BankLogo, BottomSheetModal, CategoryVisual, DeleteConfirmationModal, MerchantLogo } from "@/components/ui";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { ExpensesScreenSkeleton } from "@/components/skeletons";
 import { haptics } from "@/utils/haptics";
@@ -263,8 +263,10 @@ export default function TransactionsScreen() {
                     size="medium"
                   />
                 ) : (
-                  <CategoryVisual
-                    categoryName={tx.category || tx.description}
+                  <MerchantLogo
+                    merchant={tx.counterparty}
+                    description={tx.description}
+                    category={tx.category}
                     size="medium"
                   />
                 )}
@@ -511,7 +513,7 @@ export default function TransactionsScreen() {
         removeClippedSubviews={Platform.OS === "android"}
         contentContainerStyle={{
           paddingTop: spacing[3],
-          paddingBottom: 120,
+          paddingBottom: 100 + Math.max(insets.bottom, 16),
           paddingHorizontal: spacing[4],
         }}
         showsVerticalScrollIndicator={false}
@@ -529,26 +531,18 @@ export default function TransactionsScreen() {
       />
 
       {/* Filter & Settings Modal */}
-      <Modal
+      <BottomSheetModal
         visible={filterModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFilterModalVisible(false)}
+        onClose={() => setFilterModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.45)"
+        sheetStyle={[
+          styles.sheetContent,
+          {
+            backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom, 24),
+          },
+        ]}
       >
-        <View style={styles.sheetOverlay}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setFilterModalVisible(false)}
-          />
-          <View
-            style={[
-              styles.sheetContent,
-              {
-                backgroundColor: colors.surface,
-                paddingBottom: Math.max(insets.bottom, 24),
-              },
-            ]}
-          >
             <View
               style={[styles.sheetHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -805,9 +799,7 @@ export default function TransactionsScreen() {
                 </Pressable>
               </View>
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </BottomSheetModal>
 
       <QuickAddModal
         visible={!!editingTransaction}

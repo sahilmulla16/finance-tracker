@@ -619,7 +619,8 @@ describe("Smart Auto-Track 2.0 — Refunds, Inter-Account Transfers & Balance Re
     assert.equal(credited?.amount, 50000);
 
     const cashback = parseBankNotification("Cashback of Rs 25 credited back to your account");
-    assert.equal(cashback?.direction, "REFUND");
+    // Completed cashback is income, not a purchase reversal.
+    assert.equal(cashback?.direction, "INCOME");
     assert.equal(cashback?.amount, 25);
   });
 

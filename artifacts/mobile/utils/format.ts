@@ -1,5 +1,5 @@
 import { Currency } from '@/context/FinanceContext';
-import { CURRENCY_SYMBOLS, CURRENCY_LOCALES } from '@/constants/currencies';
+import { CURRENCY_SYMBOLS, CURRENCY_LOCALES } from '../constants/currencies';
 
 /**
  * Get the symbol for a currency code.

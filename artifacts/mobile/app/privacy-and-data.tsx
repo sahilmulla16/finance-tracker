@@ -24,6 +24,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { ListItem } from "@/components/ui/ListItem";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { BottomSheetModal } from "@/components/ui";
 import { CURRENT_POLICY_VERSION, PRIVACY_CONTACT } from "@/types/privacy";
 
 export default function PrivacyAndDataCenterScreen() {
@@ -367,20 +368,12 @@ export default function PrivacyAndDataCenterScreen() {
       </ScrollView>
 
       {/* ACCESS MY DATA MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={accessModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAccessModalVisible(false)}
+        onClose={() => setAccessModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setAccessModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -480,25 +473,15 @@ export default function PrivacyAndDataCenterScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
+          </BottomSheetModal>
 
       {/* CORRECT MY DATA MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={correctionModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCorrectionModalVisible(false)}
+        onClose={() => setCorrectionModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setCorrectionModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -611,25 +594,15 @@ export default function PrivacyAndDataCenterScreen() {
               </View>
               <Feather name="chevron-right" size={18} color={colors.fgSubtle} />
             </Pressable>
-          </View>
-        </View>
-      </Modal>
+          </BottomSheetModal>
 
       {/* THIRD-PARTY PROCESSORS AUDIT MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={processorsModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setProcessorsModalVisible(false)}
+        onClose={() => setProcessorsModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setProcessorsModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -727,25 +700,15 @@ export default function PrivacyAndDataCenterScreen() {
                 Understood
               </Text>
             </Pressable>
-          </View>
-        </View>
-      </Modal>
+          </BottomSheetModal>
 
       {/* SECURITY OVERVIEW MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={securityModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSecurityModalVisible(false)}
+        onClose={() => setSecurityModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setSecurityModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -821,25 +784,15 @@ export default function PrivacyAndDataCenterScreen() {
                 Close
               </Text>
             </Pressable>
-          </View>
-        </View>
-      </Modal>
+          </BottomSheetModal>
 
       {/* DELETE MY DATA WORKFLOW MODAL */}
-      <Modal
+      <BottomSheetModal
         visible={deleteModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setDeleteModalVisible(false)}
+        onClose={() => setDeleteModalVisible(false)}
+        backdropColor="rgba(0, 0, 0, 0.55)"
+        sheetStyle={[styles.modalSheet, { backgroundColor: colors.surface }]}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setDeleteModalVisible(false)}
-          />
-          <View
-            style={[styles.modalSheet, { backgroundColor: colors.surface }]}
-          >
             <View
               style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
             />
@@ -930,9 +883,7 @@ export default function PrivacyAndDataCenterScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
+          </BottomSheetModal>
     </View>
   );
 }

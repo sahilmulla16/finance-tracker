@@ -64,17 +64,25 @@ import {
 } from "@/services/analytics";
 import {
   DEFAULT_EXPENSE_NOTIF_TITLE,
+  DEFAULT_INCOME_NOTIF_TITLE,
   formatExpenseNotificationBody,
 } from "@/utils/notificationFormatter";
 import {
   type RecurringPayment,
   type RecurrenceFrequency,
   type RecurringPaymentStatus,
+  type SubscriptionBillingRecord,
+  createOccurrenceKey,
   computeNextDueDate,
   formatToDateString,
 } from "@/utils/recurringPayments";
 
-export type { RecurringPayment, RecurrenceFrequency, RecurringPaymentStatus };
+export type {
+  RecurringPayment,
+  RecurrenceFrequency,
+  RecurringPaymentStatus,
+  SubscriptionBillingRecord,
+};
 
 export type CategoryType = "expense" | "income" | "both";
 
@@ -107,6 +115,8 @@ export type UserSettings = {
   notificationsEnabled: boolean;
   profileName: string;
   profileImage: string | null;
+  biometricAppLockEnabled?: boolean;
+  biometricBalanceLockEnabled?: boolean;
 };
 
 export type AccountType = "CASH" | "BANK" | "UPI" | "SAVINGS" | "CARD" | "CREDIT" | "OTHER";
@@ -151,6 +161,8 @@ export type Transaction = {
   accountNumberLast4?: string;
   bankName?: string;
   accountSuffix?: string;
+  subscriptionId?: string;
+  occurrenceKey?: string;
 };
 
 export type SavingsGoal = {
@@ -232,6 +244,7 @@ type FinanceContextValue = {
   addTransaction: (
     transaction: Omit<Transaction, "id" | "createdAt" | "updatedAt"> & {
       createdAt?: string;
+      skipCelebration?: boolean;
     },
   ) => Promise<void>;
   addTransactionsBatch: (
@@ -293,6 +306,7 @@ type FinanceContextValue = {
   recurringPayments: RecurringPayment[];
   addRecurringPayment: (
     payment: Omit<RecurringPayment, "id" | "createdAt" | "updatedAt">,
+    options?: { recordInitialPayment?: boolean },
   ) => Promise<RecurringPayment>;
   updateRecurringPayment: (
     id: string,
@@ -300,7 +314,12 @@ type FinanceContextValue = {
   ) => Promise<void>;
   deleteRecurringPayment: (id: string) => Promise<void>;
   toggleRecurringPaymentStatus: (id: string) => Promise<void>;
-  recordRecurringPayment: (id: string, accountId?: string) => Promise<void>;
+  recordRecurringPayment: (
+    id: string,
+    accountId?: string,
+    explicitDueDate?: string,
+    options?: { isInitial?: boolean },
+  ) => Promise<{ success: boolean; alreadyPaid?: boolean; transactionId?: string }>;
   getAccountBalance: (accountId: string) => number;
   getTotalBalance: () => number;
   migrateIfNeeded: () => Promise<void>;
@@ -328,6 +347,11 @@ type FinanceContextValue = {
   onboardingState: OnboardingState;
   signInWithGoogle: (profile: GoogleUserProfile) => Promise<void>;
   signOut: () => Promise<void>;
+  syncSupabaseAuth: (
+    user: { id: string; email?: string } | null,
+    profile?: { displayName?: string | null; avatarUrl?: string | null } | null,
+  ) => Promise<void>;
+  syncGuestAuth: () => Promise<void>;
   completeOnboarding: (setup?: {
     currency?: Currency;
     defaultAccountType?: AccountType;
@@ -339,12 +363,28 @@ type FinanceContextValue = {
     amount: number;
     category?: string;
     description?: string;
+    type?: "EXPENSE" | "INCOME";
   } | null;
   celebrateExpense: (details: {
     amount: number;
     category?: string;
     description?: string;
+    type?: "EXPENSE";
   }) => void;
+  celebrateIncome: (details: {
+    amount: number;
+    category?: string;
+    description?: string;
+    type?: "INCOME";
+  }) => void;
+  celebrateTransaction: (details: {
+    amount: number;
+    category?: string;
+    description?: string;
+    type?: "EXPENSE" | "INCOME";
+  }) => void;
+  armCelebration: () => void;
+  disarmCelebration: () => void;
   dismissCelebration: () => void;
   merchantMemoryPrompt: MerchantMemoryPrompt | null;
   queueMerchantMemory: (prompt: MerchantMemoryPrompt) => void;
@@ -539,6 +579,8 @@ const defaults: UserSettings = {
   notificationsEnabled: false,
   profileName: "User",
   profileImage: null,
+  biometricAppLockEnabled: false,
+  biometricBalanceLockEnabled: false,
 };
 
 export const defaultQuickAddSettings: QuickAddSettings = {
@@ -704,6 +746,7 @@ const KEYS = {
   authState: "@pocketflow/auth_state",
   onboardingState: "@pocketflow/onboarding_state",
   merchantRules: "@pocketflow/merchant_rules",
+  storageRevision: "@pocketflow/storage_revision",
 };
 
 const CURRENT_MIGRATION_VERSION = 3;
@@ -711,11 +754,25 @@ const CURRENT_MIGRATION_VERSION = 3;
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
+  const localRevisionRef = useRef<string | null>(null);
+
+  const updateStorageRevision = useCallback(async (): Promise<string> => {
+    const newRev = Date.now().toString();
+    localRevisionRef.current = newRev;
+    try {
+      await AsyncStorage.setItem(KEYS.storageRevision, newRev);
+    } catch (e) {
+      console.warn("Failed to persist storage revision:", e);
+    }
+    return newRev;
+  }, []);
+
   const [voiceLoggingVisible, setVoiceLoggingVisible] = useState(false);
   const [celebrationExpense, setCelebrationExpense] = useState<{
     amount: number;
     category?: string;
     description?: string;
+    type?: "EXPENSE" | "INCOME";
   } | null>(null);
 
   const celebrationActiveRef = useRef(false);
@@ -723,10 +780,52 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [merchantMemoryPrompt, setMerchantMemoryPrompt] =
     useState<MerchantMemoryPrompt | null>(null);
 
+  const armCelebration = useCallback(() => {
+    celebrationActiveRef.current = true;
+  }, []);
+
+  const disarmCelebration = useCallback(() => {
+    celebrationActiveRef.current = false;
+  }, []);
+
   const celebrateExpense = useCallback(
-    (details: { amount: number; category?: string; description?: string }) => {
+    (details: {
+      amount: number;
+      category?: string;
+      description?: string;
+      type?: "EXPENSE";
+    }) => {
       celebrationActiveRef.current = true;
-      setCelebrationExpense(details);
+      setCelebrationExpense({ ...details, type: "EXPENSE" });
+    },
+    [],
+  );
+
+  const celebrateIncome = useCallback(
+    (details: {
+      amount: number;
+      category?: string;
+      description?: string;
+      type?: "INCOME";
+    }) => {
+      celebrationActiveRef.current = true;
+      setCelebrationExpense({ ...details, type: "INCOME" });
+    },
+    [],
+  );
+
+  const celebrateTransaction = useCallback(
+    (details: {
+      amount: number;
+      category?: string;
+      description?: string;
+      type?: "EXPENSE" | "INCOME";
+    }) => {
+      celebrationActiveRef.current = true;
+      setCelebrationExpense({
+        ...details,
+        type: details.type || "EXPENSE",
+      });
     },
     [],
   );
@@ -773,6 +872,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     DEFAULT_SAVINGS_GOALS,
   );
   const [recurringPayments, setRecurringPayments] = useState<RecurringPayment[]>([]);
+  const recurringPaymentsRef = useRef<RecurringPayment[]>([]);
+  useEffect(() => {
+    recurringPaymentsRef.current = recurringPayments;
+  }, [recurringPayments]);
   const [quickAddSettings, setQuickAddSettings] = useState<QuickAddSettings>(
     defaultQuickAddSettings,
   );
@@ -819,6 +922,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         storedOnboardingState,
         storedMerchantRules,
         storedRecurringPayments,
+        storedRevision,
       ] = await Promise.all([
         AsyncStorage.getItem(KEYS.expenses),
         AsyncStorage.getItem(KEYS.categories),
@@ -839,7 +943,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         AsyncStorage.getItem(KEYS.onboardingState),
         AsyncStorage.getItem(KEYS.merchantRules),
         AsyncStorage.getItem(KEYS.recurringPayments),
+        AsyncStorage.getItem(KEYS.storageRevision),
       ]);
+
+      const initialRev = storedRevision || Date.now().toString();
+      localRevisionRef.current = initialRev;
+      if (!storedRevision) {
+        void AsyncStorage.setItem(KEYS.storageRevision, initialRev);
+      }
 
       const currentMigrationVersion = migrationVersion
         ? parseInt(migrationVersion, 10)
@@ -926,13 +1037,29 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         void AsyncStorage.setItem(KEYS.accounts, JSON.stringify(initialAccounts));
       }
       setAccounts(initialAccounts);
-      setTransactions(
-        storedTransactions
-          ? (
-              JSON.parse(storedTransactions) as Transaction[]
-            ).sort(compareTransactionsByLatest)
-          : [],
-      );
+      const parsedTransactions: Transaction[] = storedTransactions
+        ? (
+            JSON.parse(storedTransactions) as Transaction[]
+          ).sort(compareTransactionsByLatest)
+        : [];
+      setTransactions(parsedTransactions);
+
+      // If transactions exist, keep expenses in 100% sync from transactions
+      if (parsedTransactions.length > 0) {
+        const derivedExpenses: Expense[] = parsedTransactions
+          .filter((t) => t.type === "EXPENSE")
+          .map((t) => ({
+            id: t.id,
+            amount: t.amount,
+            description: t.description || t.category || "Expense",
+            category: t.category || "General",
+            icon: "credit-card",
+            color: "#FF9F0A",
+            date: t.date || t.createdAt,
+            payment: "Cash",
+          }));
+        setExpenses(derivedExpenses);
+      }
       setSavingsGoals(
         storedSavingsGoals
           ? (JSON.parse(storedSavingsGoals) as SavingsGoal[])
@@ -1072,8 +1199,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void loadData();
 
-    const subscription = AppState.addEventListener("change", (nextAppState) => {
+    const subscription = AppState.addEventListener("change", async (nextAppState) => {
       if (nextAppState === "active") {
+        try {
+          const currentRev = await AsyncStorage.getItem(KEYS.storageRevision);
+          if (currentRev && localRevisionRef.current && currentRev === localRevisionRef.current) {
+            // Storage has not changed externally. Skip redundant 19-key reload and full-tree re-renders!
+            return;
+          }
+        } catch {
+          // Fall back to loadData on read error
+        }
         void loadData();
       }
     });
@@ -1169,7 +1305,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const persistExpenses = useCallback((next: Expense[]) => {
     setExpenses(next);
-    void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
   }, []);
 
   const addExpense = useCallback(
@@ -1193,7 +1328,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       };
       setExpenses((current) => {
         const next = [expense, ...current];
-        void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
         return next;
       });
 
@@ -1217,6 +1351,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setTransactions((prev) => {
         const next = [transaction, ...prev].sort(compareTransactionsByLatest);
         void AsyncStorage.setItem(KEYS.transactions, JSON.stringify(next));
+        void updateStorageRevision();
         return next;
       });
 
@@ -1343,7 +1478,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 }
               : exp,
           );
-          void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
           return next;
         });
 
@@ -1360,6 +1494,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               : t,
           );
           void AsyncStorage.setItem(KEYS.transactions, JSON.stringify(next));
+          void updateStorageRevision();
           return next;
         });
       }
@@ -1609,6 +1744,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (updatedTransactions) {
         setTransactions(updatedTransactions);
         await AsyncStorage.setItem(KEYS.transactions, JSON.stringify(updatedTransactions));
+        void updateStorageRevision();
       }
 
       // Persist remaining accounts to AsyncStorage and state
@@ -1829,6 +1965,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         KEYS.transactions,
         JSON.stringify(nextTransactions),
       );
+      void updateStorageRevision();
 
       setExpenses((prev) => {
         const nextExp = prev.map((e) => {
@@ -1842,7 +1979,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           }
           return e;
         });
-        void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(nextExp));
         return nextExp;
       });
 
@@ -1913,6 +2049,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (
       transactionData: Omit<Transaction, "id" | "createdAt" | "updatedAt"> & {
         createdAt?: string;
+        skipCelebration?: boolean;
       },
     ) => {
       const nowDate = new Date();
@@ -2071,18 +2208,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         createdAt: txCreatedAt,
         updatedAt: now,
       };
+
+      // Deduplication guard for subscription occurrenceKey: exactly one expense per occurrence
+      if (transaction.occurrenceKey) {
+        const occurrenceExists = transactions.some(
+          (t) => t.occurrenceKey && t.occurrenceKey === transaction.occurrenceKey
+        );
+        if (occurrenceExists) {
+          return;
+        }
+      }
+
       setTransactions((prev) => {
         const next = [transaction, ...prev].sort(compareTransactionsByLatest);
         void AsyncStorage.setItem(KEYS.transactions, JSON.stringify(next));
+        void updateStorageRevision();
         return next;
       });
 
       if (transaction.type === "EXPENSE") {
-        celebrateExpense({
-          amount: transaction.amount,
-          category: transaction.category || "Other",
-          description: transaction.description,
-        });
+        if (!(transactionData as any).skipCelebration) {
+          celebrateExpense({
+            amount: transaction.amount,
+            category: transaction.category || "Other",
+            description: transaction.description,
+          });
+        }
         setExpenses((prev) => {
           const newExp: Expense = {
             id: transaction.id,
@@ -2095,7 +2246,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             payment: "Cash",
           };
           const next = [newExp, ...prev];
-          void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
           return next;
         });
         const notifBody = formatExpenseNotificationBody(
@@ -2110,6 +2260,42 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const notif: NotificationItem = {
           id: "notif-txn-" + Date.now(),
           title: DEFAULT_EXPENSE_NOTIF_TITLE,
+          message: notifBody,
+          time: new Date().toISOString(),
+          read: false,
+          type: "success",
+          route: "/(tabs)/expenses",
+        };
+        setNotifications((prev) => {
+          const updated = [notif, ...prev];
+          void AsyncStorage.setItem(
+            KEYS.notifications,
+            JSON.stringify(updated),
+          );
+          return updated;
+        });
+      }
+
+      if (transaction.type === "INCOME") {
+        if (!(transactionData as any).skipCelebration) {
+          celebrateIncome({
+            amount: transaction.amount,
+            category: transaction.category || "Income",
+            description: transaction.description,
+          });
+        }
+        const notifBody = formatExpenseNotificationBody(
+          transaction.amount,
+          settings.currency || "INR",
+          transaction.category || "Income",
+          transaction.description,
+          settings.profileName,
+          authState?.email,
+          accounts.map((a) => a.name),
+        );
+        const notif: NotificationItem = {
+          id: "notif-income-" + Date.now(),
+          title: DEFAULT_INCOME_NOTIF_TITLE,
           message: notifBody,
           time: new Date().toISOString(),
           read: false,
@@ -2279,6 +2465,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setTransactions((prev) => {
         const next = [...newTransactions, ...prev].sort(compareTransactionsByLatest);
         void AsyncStorage.setItem(KEYS.transactions, JSON.stringify(next));
+        void updateStorageRevision();
         return next;
       });
 
@@ -2303,7 +2490,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         });
         setExpenses((prev) => {
           const next = [...newExpenses, ...prev];
-          void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
           return next;
         });
       }
@@ -2364,22 +2550,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       nextExpenses = prev.filter((e) => e.id !== id);
       return nextExpenses;
     });
-    await Promise.all([
-      AsyncStorage.setItem(KEYS.transactions, JSON.stringify(nextTransactions)),
-      AsyncStorage.setItem(KEYS.expenses, JSON.stringify(nextExpenses)),
-    ]);
+    await AsyncStorage.setItem(KEYS.transactions, JSON.stringify(nextTransactions));
+    void updateStorageRevision();
     captureAnalyticsEvent("transaction_deleted", {}, hasAnalyticsConsent);
-  }, [hasAnalyticsConsent]);
+  }, [hasAnalyticsConsent, updateStorageRevision]);
 
   const deleteAllTransactions = useCallback(async () => {
     setTransactions([]);
     setExpenses([]);
-    await Promise.all([
-      AsyncStorage.setItem(KEYS.transactions, JSON.stringify([])),
-      AsyncStorage.setItem(KEYS.expenses, JSON.stringify([])),
-    ]);
+    await AsyncStorage.setItem(KEYS.transactions, JSON.stringify([]));
+    void updateStorageRevision();
     await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-  }, []);
+  }, [updateStorageRevision]);
 
   const updateTransaction = useCallback(async (transaction: Transaction) => {
     let txCreatedAt = transaction.createdAt;
@@ -2413,6 +2595,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       next.sort(compareTransactionsByLatest);
       void AsyncStorage.setItem(KEYS.transactions, JSON.stringify(next));
+      void updateStorageRevision();
       return next;
     });
 
@@ -2436,7 +2619,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 }
               : e,
           );
-          void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
           return next;
         } else {
           const newExp: Expense = {
@@ -2450,18 +2632,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             payment: "Cash",
           };
           const next = [newExp, ...prev];
-          void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
           return next;
         }
       });
     } else {
       setExpenses((prev) => {
         const next = prev.filter((e) => e.id !== transaction.id);
-        void AsyncStorage.setItem(KEYS.expenses, JSON.stringify(next));
         return next;
       });
     }
-  }, []);
+  }, [updateStorageRevision]);
 
   // High-performance single-pass balance index maintained in memory.
   // Replaces O(Accounts * Transactions) scans with O(1) instantaneous lookups.
@@ -2599,6 +2779,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               savingsGoals,
               recurringPayments,
               quickAddSettings,
+              merchantRules,
             },
             null,
             2,
@@ -2674,6 +2855,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       savingsGoals,
       recurringPayments,
       quickAddSettings,
+      merchantRules,
       hasAnalyticsConsent,
     ],
   );
@@ -2695,12 +2877,77 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      // Strict schema definitions
+      // Pre-sanitize & normalize legacy or partial backups to guarantee backward compatibility
+      const raw = rawObj as Record<string, any>;
+      const catIconMap: Record<string, { icon: string; color: string }> = {};
+      for (const dc of DEFAULT_CATEGORIES) {
+        catIconMap[dc.name.toLowerCase()] = { icon: dc.icon, color: dc.color };
+      }
+      if (Array.isArray(raw.categories)) {
+        for (const c of raw.categories) {
+          if (c && typeof c === "object" && c.name) {
+            const defaultCat = DEFAULT_CATEGORIES.find(
+              (dc) => dc.name.toLowerCase() === c.name.toLowerCase(),
+            );
+            catIconMap[c.name.toLowerCase()] = {
+              icon: c.icon || defaultCat?.icon || "tag",
+              color: c.color || defaultCat?.color || "#10B981",
+            };
+          }
+        }
+      }
+
+      if (Array.isArray(raw.expenses)) {
+        raw.expenses = raw.expenses.map((e: any, idx: number) => {
+          if (!e || typeof e !== "object") return e;
+          const catName = (e.category || "Other").trim();
+          const matchedMeta = catIconMap[catName.toLowerCase()] || {
+            icon: "tag",
+            color: "#10B981",
+          };
+          return {
+            ...e,
+            id: String(e.id || `restored-exp-${idx}-${Date.now()}`),
+            amount: typeof e.amount === "string" ? parseFloat(e.amount) : e.amount,
+            category: catName,
+            icon: e.icon || matchedMeta.icon,
+            color: e.color || matchedMeta.color,
+            payment: e.payment || "Cash",
+            description: e.description ?? "",
+          };
+        });
+      }
+
+      if (Array.isArray(raw.categories)) {
+        raw.categories = raw.categories.map((c: any, idx: number) => {
+          if (!c || typeof c !== "object") return c;
+          const catName = (c.name || "Category").trim();
+          const matchedMeta = catIconMap[catName.toLowerCase()] || {
+            icon: "tag",
+            color: "#10B981",
+          };
+          return {
+            ...c,
+            id: String(c.id || `restored-cat-${idx}-${Date.now()}`),
+            name: catName,
+            icon: c.icon || matchedMeta.icon,
+            color: c.color || matchedMeta.color,
+          };
+        });
+      }
+
+      // Backward-compatible schema definitions
       const BackupCategorySchema = z.object({
         id: z.string().min(1).max(100),
-        name: z.string().min(1).max(100),
-        icon: z.string().min(1).max(100),
-        color: z.string().min(1).max(50),
+        name: z.string().min(1).max(100).default("Category"),
+        icon: z.preprocess(
+          (val) => (val === null || val === undefined ? "tag" : String(val)),
+          z.string().max(100),
+        ),
+        color: z.preprocess(
+          (val) => (val === null || val === undefined ? "#10B981" : String(val)),
+          z.string().max(50),
+        ),
         type: z.enum(["expense", "income", "both"]).optional(),
         isDefault: z.boolean().optional(),
       });
@@ -2708,42 +2955,84 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const BackupExpenseSchema = z.object({
         id: z.string().min(1).max(100),
         amount: z.number().finite().positive().max(1_000_000_000),
-        description: z.string().max(500),
-        category: z.string().max(100),
-        icon: z.string().max(100),
-        color: z.string().max(50),
+        description: z.preprocess(
+          (val) => (val === null || val === undefined ? "" : String(val)),
+          z.string().max(500),
+        ),
+        category: z.preprocess(
+          (val) => (val === null || val === undefined ? "Other" : String(val)),
+          z.string().max(100),
+        ),
+        icon: z.preprocess(
+          (val) => (val === null || val === undefined ? "tag" : String(val)),
+          z.string().max(100),
+        ),
+        color: z.preprocess(
+          (val) => (val === null || val === undefined ? "#10B981" : String(val)),
+          z.string().max(50),
+        ),
         date: z.string().max(100),
-        payment: z.string().max(100),
+        payment: z.preprocess(
+          (val) => (val === null || val === undefined ? "Cash" : String(val)),
+          z.string().max(100),
+        ),
       });
 
       const BackupAccountSchema = z.object({
         id: z.string().min(1).max(100),
-        name: z.string().min(1).max(100),
-        type: z.enum(["CASH", "BANK", "UPI", "SAVINGS", "OTHER"]),
-        currency: z.string().max(20),
+        name: z.string().min(1).max(100).default("Account"),
+        type: z.preprocess(
+          (val) => (typeof val === "string" ? val.toUpperCase() : val),
+          z.enum(["CASH", "BANK", "UPI", "SAVINGS", "OTHER"]).catch("OTHER"),
+        ),
+        currency: z.string().max(20).default("INR"),
         openingBalance: z
           .number()
           .finite()
           .min(-1_000_000_000)
-          .max(1_000_000_000),
-        isDefault: z.boolean(),
-        isActive: z.boolean(),
+          .max(1_000_000_000)
+          .default(0),
+        isDefault: z.boolean().default(false),
+        isActive: z.boolean().default(true),
         createdAt: z.string().max(100).optional(),
         updatedAt: z.string().max(100).optional(),
       });
 
       const BackupTransactionSchema = z.object({
         id: z.string().min(1).max(100),
-        type: z.enum(["INCOME", "EXPENSE", "TRANSFER"]),
+        type: z.preprocess(
+          (val) => (typeof val === "string" ? val.toUpperCase() : val),
+          z.enum(["INCOME", "EXPENSE", "TRANSFER"]).catch("EXPENSE"),
+        ),
         amount: z.number().finite().positive().max(1_000_000_000),
-        description: z.string().max(500),
-        category: z.string().max(100).optional(),
-        categoryId: z.string().max(100).optional(),
-        accountId: z.string().max(100).optional(),
-        fromAccountId: z.string().max(100).optional(),
-        toAccountId: z.string().max(100).optional(),
+        description: z.preprocess(
+          (val) => (val === null || val === undefined ? "" : String(val)),
+          z.string().max(500),
+        ),
+        category: z.preprocess(
+          (val) => (val === null ? undefined : val),
+          z.string().max(100).optional(),
+        ),
+        categoryId: z.preprocess(
+          (val) => (val === null ? undefined : val),
+          z.string().max(100).optional(),
+        ),
+        accountId: z.preprocess(
+          (val) => (val === null ? undefined : val),
+          z.string().max(100).optional(),
+        ),
+        fromAccountId: z.preprocess(
+          (val) => (val === null ? undefined : val),
+          z.string().max(100).optional(),
+        ),
+        toAccountId: z.preprocess(
+          (val) => (val === null ? undefined : val),
+          z.string().max(100).optional(),
+        ),
         date: z.string().max(100),
         time: z.string().max(50).optional(),
+        subscriptionId: z.string().max(100).optional(),
+        occurrenceKey: z.string().max(100).optional(),
         createdAt: z.string().max(100).optional(),
         updatedAt: z.string().max(100).optional(),
       });
@@ -2788,9 +3077,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         startDate: z.string().max(100),
         nextDueDate: z.string().max(100),
         endDate: z.string().max(100).optional(),
-        status: z.enum(["ACTIVE", "PAUSED", "COMPLETED"]),
+        status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]),
         notes: z.string().max(500).optional(),
         autoLog: z.boolean().optional(),
+        kind: z.enum(["subscription", "bill", "emi", "other"]).optional(),
+        paymentType: z.enum(["recurring", "one_time"]).optional(),
+        serviceId: z.string().max(100).optional(),
+        logoKey: z.string().max(100).optional(),
+        website: z.string().max(200).optional(),
+        reminderEnabled: z.boolean().optional(),
+        reminderDaysBefore: z.number().optional(),
+        cancelledAt: z.string().max(100).optional(),
+        billingHistory: z.array(z.any()).optional(),
         createdAt: z.string().max(100).optional(),
         updatedAt: z.string().max(100).optional(),
       });
@@ -2805,6 +3103,39 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         defaultCategoryId: z.string().nullable().optional(),
       });
 
+      const BackupMerchantRuleSchema = z.object({
+        normalizedKey: z.preprocess(
+          (val) => (val === null || val === undefined ? "" : String(val)),
+          z.string().min(1).max(200),
+        ),
+        displayMerchant: z.preprocess(
+          (val) => (val === null || val === undefined ? "" : String(val)),
+          z.string().min(1).max(200),
+        ),
+        categoryId: z.preprocess(
+          (val) => (val === null || val === undefined ? "" : String(val)),
+          z.string().min(1).max(100),
+        ),
+        categoryName: z.preprocess(
+          (val) => (val === null || val === undefined ? "Other" : String(val)),
+          z.string().min(1).max(100),
+        ),
+        preferredAccountId: z.preprocess(
+          (val) => (val === null || val === undefined ? undefined : String(val)),
+          z.string().max(100).optional(),
+        ),
+        scope: z.preprocess(
+          (val) => (typeof val === "string" ? val.toUpperCase() : val),
+          z.enum(["GLOBAL", "ACCOUNT"]).catch("GLOBAL"),
+        ).default("GLOBAL"),
+        createdAt: z.string().max(100).optional(),
+        updatedAt: z.string().max(100).optional(),
+        source: z.literal("user-confirmed").catch("user-confirmed"),
+        enabled: z.boolean().optional().default(true),
+        userConfirmed: z.boolean().optional().default(true),
+        metadata: z.record(z.any()).optional(),
+      });
+
       const BackupPayloadSchema = z.object({
         version: z.string().optional(),
         exportedAt: z.string().optional(),
@@ -2817,6 +3148,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         savingsGoals: z.array(BackupSavingsGoalSchema).max(500).optional(),
         recurringPayments: z.array(BackupRecurringPaymentSchema).max(500).optional(),
         quickAddSettings: BackupQuickAddSettingsSchema.optional(),
+        merchantRules: z.array(BackupMerchantRuleSchema).max(5000).optional(),
       });
 
       const validation = BackupPayloadSchema.safeParse(rawObj);
@@ -2910,6 +3242,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           JSON.stringify(mergedQuickAdd),
         ]);
       }
+      if (data.merchantRules) {
+        const normalizedMerchantRules: MerchantRule[] = data.merchantRules.map((r) => ({
+          normalizedKey: r.normalizedKey.trim().toLowerCase(),
+          displayMerchant: r.displayMerchant.trim() || r.normalizedKey,
+          categoryId: r.categoryId,
+          categoryName: r.categoryName,
+          preferredAccountId: r.preferredAccountId,
+          scope: r.scope || "GLOBAL",
+          createdAt: r.createdAt || new Date().toISOString(),
+          updatedAt: r.updatedAt || new Date().toISOString(),
+          source: "user-confirmed" as const,
+          enabled: r.enabled ?? true,
+          userConfirmed: r.userConfirmed ?? true,
+          metadata: r.metadata,
+        }));
+        storageBatch.push([
+          KEYS.merchantRules,
+          JSON.stringify(normalizedMerchantRules),
+        ]);
+      }
 
       try {
         // 1. Atomic write to disk FIRST
@@ -2966,12 +3318,33 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               defaultQuickAddSettings.defaultAccountId,
           });
         }
+        if (data.merchantRules) {
+          setMerchantRules(
+            data.merchantRules.map((r) => ({
+              normalizedKey: r.normalizedKey.trim().toLowerCase(),
+              displayMerchant: r.displayMerchant.trim() || r.normalizedKey,
+              categoryId: r.categoryId,
+              categoryName: r.categoryName,
+              preferredAccountId: r.preferredAccountId,
+              scope: r.scope || "GLOBAL",
+              createdAt: r.createdAt || new Date().toISOString(),
+              updatedAt: r.updatedAt || new Date().toISOString(),
+              source: "user-confirmed" as const,
+              enabled: r.enabled ?? true,
+              userConfirmed: r.userConfirmed ?? true,
+              metadata: r.metadata,
+            })),
+          );
+        }
+
+        void updateStorageRevision();
 
         logAnalyticsOperational(
           "backup restore completed",
           {
             restored_section_count: storageBatch.length,
             has_transactions: Boolean(data.transactions),
+            has_merchant_rules: Boolean(data.merchantRules),
           },
           hasAnalyticsConsent,
         );
@@ -2985,7 +3358,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [accounts, hasAnalyticsConsent],
+    [accounts, hasAnalyticsConsent, updateStorageRevision],
   );
 
   const updateQuickAddSettings = useCallback(
@@ -3113,23 +3486,104 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const addRecurringPayment = useCallback(
     async (
       payment: Omit<RecurringPayment, "id" | "createdAt" | "updatedAt">,
+      options?: { recordInitialPayment?: boolean },
     ) => {
-      const now = new Date().toISOString();
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const targetAccountId =
+        payment.accountId ||
+        accounts.find((a) => a.isDefault)?.id ||
+        accounts[0]?.id;
+
+      const newId =
+        "rec-" +
+        Date.now().toString() +
+        "-" +
+        Math.random().toString(36).slice(2, 6);
+
+      const scheduledBillingDate = payment.startDate || getLocalDateString(now);
+      const occurrenceKey = createOccurrenceKey(newId, scheduledBillingDate);
+      const timeStr = getLocalTimeString(now);
+
+      const shouldRecordInitial = options?.recordInitialPayment !== false;
+
+      // Advance next due date to the next cycle if marking initial payment as paid
+      const nextDue = computeNextDueDate(
+        scheduledBillingDate,
+        payment.frequency || "MONTHLY",
+        now,
+        true,
+      );
+
+      const billingRecord: SubscriptionBillingRecord = {
+        id: "bill-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        occurrenceKey,
+        date: scheduledBillingDate,
+        amount: Math.abs(Number(payment.amount)) || 0,
+        status: "PAID",
+        accountId: targetAccountId,
+        recordedAt: nowIso,
+      };
+
       const newPayment: RecurringPayment = {
         ...payment,
-        id:
-          "rec-" +
-          Date.now().toString() +
-          "-" +
-          Math.random().toString(36).slice(2, 6),
+        id: newId,
         amount: Math.abs(Number(payment.amount)) || 0,
         status: payment.status || "ACTIVE",
-        createdAt: now,
-        updatedAt: now,
+        nextDueDate: shouldRecordInitial ? nextDue : (payment.nextDueDate || scheduledBillingDate),
+        billingHistory: shouldRecordInitial ? [billingRecord] : (payment.billingHistory || []),
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
+
+      // Directly record initial payment into transactions ledger (linking existing if available)
+      if (shouldRecordInitial && newPayment.amount > 0) {
+        const existingTx = transactions.find((t) => {
+          if (t.type !== "EXPENSE") return false;
+          if (t.subscriptionId && t.subscriptionId !== newPayment.id) return false;
+          if (Math.abs(t.amount - newPayment.amount) > 0.01) return false;
+          const descClean = (t.description || "").trim().toLowerCase();
+          const targetClean = newPayment.name.trim().toLowerCase();
+          if (!descClean.includes(targetClean) && !targetClean.includes(descClean)) return false;
+
+          const txDate = new Date(t.date).getTime();
+          const schedDate = new Date(scheduledBillingDate).getTime();
+          const diffDays = Math.abs(txDate - schedDate) / (1000 * 60 * 60 * 24);
+          return diffDays <= 3;
+        });
+
+        if (existingTx) {
+          billingRecord.transactionId = existingTx.id;
+          billingRecord.date = existingTx.date;
+          newPayment.billingHistory = [billingRecord];
+
+          await updateTransaction({
+            ...existingTx,
+            subscriptionId: newPayment.id,
+            occurrenceKey,
+          });
+        } else {
+          await addTransaction({
+            type: "EXPENSE",
+            amount: newPayment.amount,
+            description: newPayment.name,
+            category: newPayment.category,
+            categoryId: newPayment.categoryId,
+            accountId: targetAccountId,
+            date: scheduledBillingDate,
+            time: timeStr,
+            subscriptionId: newPayment.id,
+            occurrenceKey,
+            notes: newPayment.notes
+              ? `${newPayment.notes} (Initial payment)`
+              : `Initial subscription payment (${newPayment.frequency})`,
+          });
+        }
+      }
 
       setRecurringPayments((prev) => {
         const next = [newPayment, ...prev];
+        recurringPaymentsRef.current = next;
         void AsyncStorage.setItem(KEYS.recurringPayments, JSON.stringify(next));
         return next;
       });
@@ -3145,7 +3599,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       return newPayment;
     },
-    [hasAnalyticsConsent],
+    [accounts, addTransaction, hasAnalyticsConsent],
   );
 
   const updateRecurringPayment = useCallback(
@@ -3162,6 +3616,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             updatedAt: new Date().toISOString(),
           };
         });
+        recurringPaymentsRef.current = next;
         void AsyncStorage.setItem(KEYS.recurringPayments, JSON.stringify(next));
         return next;
       });
@@ -3174,6 +3629,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (id: string) => {
       setRecurringPayments((prev) => {
         const next = prev.filter((p) => p.id !== id);
+        recurringPaymentsRef.current = next;
         void AsyncStorage.setItem(KEYS.recurringPayments, JSON.stringify(next));
         return next;
       });
@@ -3195,6 +3651,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             updatedAt: new Date().toISOString(),
           };
         });
+        recurringPaymentsRef.current = next;
         void AsyncStorage.setItem(KEYS.recurringPayments, JSON.stringify(next));
         return next;
       });
@@ -3204,9 +3661,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const recordRecurringPayment = useCallback(
-    async (id: string, accountId?: string) => {
-      const target = recurringPayments.find((p) => p.id === id);
-      if (!target) return;
+    async (
+      id: string,
+      accountId?: string,
+      explicitDueDate?: string,
+      options?: { isInitial?: boolean },
+    ): Promise<{ success: boolean; alreadyPaid?: boolean; transactionId?: string }> => {
+      const target =
+        recurringPaymentsRef.current.find((p) => p.id === id) ||
+        recurringPayments.find((p) => p.id === id);
+      if (!target) return { success: false };
 
       const targetAccountId =
         accountId ||
@@ -3215,38 +3679,115 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         accounts[0]?.id;
 
       const now = new Date();
-      const dateStr = getLocalDateString(now);
+      const scheduledBillingDate =
+        explicitDueDate || target.nextDueDate || getLocalDateString(now);
+      const occurrenceKey = createOccurrenceKey(target.id, scheduledBillingDate);
       const timeStr = getLocalTimeString(now);
 
-      // Record transaction into expense ledger
-      await addTransaction({
-        type: "EXPENSE",
-        amount: target.amount,
-        description: target.name,
-        category: target.category,
-        categoryId: target.categoryId,
-        accountId: targetAccountId,
-        date: dateStr,
-        time: timeStr,
-        notes: target.notes
-          ? `${target.notes} (Recurring: ${target.frequency})`
-          : `Recurring payment (${target.frequency})`,
+      // ── Idempotency Check ────────────────────────────────────────────────
+      // 1. Transaction check: matching occurrenceKey or (subscriptionId + exact date + amount)
+      const existingTx = transactions.find((t) => {
+        if (t.subscriptionId !== target.id) return false;
+        if (t.occurrenceKey && t.occurrenceKey === occurrenceKey) return true;
+        if (t.date === scheduledBillingDate && Math.abs(t.amount - target.amount) < 0.01) {
+          return true;
+        }
+        return false;
       });
 
-      // Advance schedule to next period
+      // 2. Billing history check: already marked PAID
+      const existingBilling = target.billingHistory?.find(
+        (b) =>
+          (b.occurrenceKey === occurrenceKey || b.date === scheduledBillingDate) &&
+          b.status === "PAID",
+      );
+
+      if (existingTx || existingBilling) {
+        // Occurrence is already recorded! Prevent duplicate deduction.
+        return {
+          success: true,
+          alreadyPaid: true,
+          transactionId: existingTx?.id || existingBilling?.transactionId,
+        };
+      }
+
+      // 3. Smart Auto-Track linking: match bank SMS transaction within ±2 days
+      const smartTrackMatch = transactions.find((t) => {
+        if (t.subscriptionId) return false; // Already linked
+        if (t.type !== "EXPENSE") return false;
+        if (Math.abs(t.amount - target.amount) >= 0.01) return false;
+        const targetClean = target.name.trim().toLowerCase();
+        const descClean = (t.description || "").trim().toLowerCase();
+        if (!descClean.includes(targetClean) && !targetClean.includes(descClean)) {
+          return false;
+        }
+        const txTime = new Date(t.date).getTime();
+        const schedTime = new Date(scheduledBillingDate).getTime();
+        const diffDays = Math.abs(txTime - schedTime) / (1000 * 60 * 60 * 24);
+        return diffDays <= 2;
+      });
+
+      let recordedTxId = smartTrackMatch?.id;
+
+      if (smartTrackMatch) {
+        // Link the already tracked transaction to avoid duplicate deduction
+        await updateTransaction({
+          ...smartTrackMatch,
+          subscriptionId: target.id,
+          occurrenceKey,
+        });
+      } else {
+        // Record new transaction into ledger
+        await addTransaction({
+          type: "EXPENSE",
+          amount: target.amount,
+          description: target.name,
+          category: target.category,
+          categoryId: target.categoryId,
+          accountId: targetAccountId,
+          date: scheduledBillingDate,
+          time: timeStr,
+          subscriptionId: target.id,
+          occurrenceKey,
+          notes: target.notes
+            ? `${target.notes} (Recurring: ${target.frequency})`
+            : `Subscription renewal (${target.frequency})`,
+        });
+      }
+
+      // Compute next due date by advancing from scheduledBillingDate
       const nextDue = computeNextDueDate(
-        target.nextDueDate,
+        scheduledBillingDate,
         target.frequency,
         now,
         true,
       );
 
+      // Create new billing occurrence record
+      const billingRecord: SubscriptionBillingRecord = {
+        id: "bill-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        occurrenceKey,
+        date: scheduledBillingDate,
+        amount: target.amount,
+        status: "PAID",
+        transactionId: recordedTxId,
+        accountId: targetAccountId,
+        recordedAt: now.toISOString(),
+      };
+
       setRecurringPayments((prev) => {
         const next = prev.map((p) => {
           if (p.id !== id) return p;
+          const updatedHistory = [
+            billingRecord,
+            ...(p.billingHistory || []).filter(
+              (b) => b.occurrenceKey !== occurrenceKey,
+            ),
+          ];
           return {
             ...p,
             nextDueDate: nextDue,
+            billingHistory: updatedHistory,
             updatedAt: new Date().toISOString(),
           };
         });
@@ -3258,8 +3799,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const sym = currencySymbol(settings.currency || "INR");
       const notif: NotificationItem = {
         id: "notif-rec-" + Date.now(),
-        title: "Recurring payment recorded",
-        message: `Recorded ${sym}${target.amount.toLocaleString()} for ${target.name}. Next due on ${nextDue}.`,
+        title: "Subscription payment recorded",
+        message: `Recorded ${sym}${target.amount.toLocaleString()} for ${target.name}. Next renewal on ${nextDue}.`,
         time: new Date().toISOString(),
         read: false,
         type: "success",
@@ -3280,9 +3821,48 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         hasAnalyticsConsent,
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      return { success: true, alreadyPaid: false, transactionId: recordedTxId };
     },
-    [recurringPayments, accounts, addTransaction, settings.currency, hasAnalyticsConsent],
+    [
+      recurringPayments,
+      accounts,
+      transactions,
+      addTransaction,
+      updateTransaction,
+      settings.currency,
+      hasAnalyticsConsent,
+    ],
   );
+
+  // ── Auto-Renewal Engine: process due subscriptions on app launch/resume ────
+  const checkAndProcessDueRenewals = useCallback(async () => {
+    const todayStr = getLocalDateString(new Date());
+    for (const sub of recurringPayments) {
+      if (
+        sub.status !== "ACTIVE" ||
+        sub.autoLog === false ||
+        sub.paymentType === "one_time"
+      ) {
+        continue;
+      }
+      if (sub.endDate && sub.nextDueDate > sub.endDate) {
+        // Reached end date -> mark completed
+        await updateRecurringPayment(sub.id, { status: "COMPLETED" });
+        continue;
+      }
+      if (sub.nextDueDate <= todayStr) {
+        // Due occurrence -> process with idempotency
+        await recordRecurringPayment(sub.id, undefined, sub.nextDueDate);
+      }
+    }
+  }, [recurringPayments, recordRecurringPayment, updateRecurringPayment]);
+
+  useEffect(() => {
+    if (!loading && recurringPayments.length > 0) {
+      void checkAndProcessDueRenewals();
+    }
+  }, [loading, recurringPayments.length, checkAndProcessDueRenewals]);
 
   const unreadNotificationsCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -3641,6 +4221,62 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   }, [logPrivacyEvent]);
 
+  const syncSupabaseAuth = useCallback(
+    async (
+      user: { id: string; email?: string } | null,
+      profile?: { displayName?: string | null; avatarUrl?: string | null } | null,
+    ) => {
+      if (!user) {
+        setAuthState(null);
+        await AsyncStorage.removeItem(KEYS.authState);
+        return;
+      }
+
+      const email = user.email || "";
+      const fallbackName = email.split("@")[0] || "Zeno User";
+      const displayName = profile?.displayName || fallbackName;
+      const avatarUrl = profile?.avatarUrl || null;
+
+      const newAuth: LocalAuthState = {
+        isAuthenticated: true,
+        provider: "supabase_email",
+        userId: user.id,
+        displayName,
+        email,
+        avatarUrl,
+        lastLoginAt: new Date().toISOString(),
+      };
+
+      setAuthState(newAuth);
+      await AsyncStorage.setItem(KEYS.authState, JSON.stringify(newAuth));
+
+      if (hasAnalyticsConsent && user.id) {
+        identifyPostHog(user.id);
+      }
+
+      if (displayName && !settings.profileName) {
+        await updateSettings({ profileName: displayName });
+      }
+    },
+    [hasAnalyticsConsent, settings.profileName, updateSettings],
+  );
+
+  const syncGuestAuth = useCallback(async () => {
+    const guestAuth: LocalAuthState = {
+      isAuthenticated: false,
+      isGuest: true,
+      accessState: "guest",
+      provider: "guest",
+      userId: "guest",
+      displayName: "Guest",
+      email: "",
+      avatarUrl: null,
+      lastLoginAt: new Date().toISOString(),
+    };
+    setAuthState(guestAuth);
+    await AsyncStorage.setItem(KEYS.authState, JSON.stringify(guestAuth));
+  }, []);
+
   const completeOnboarding = useCallback(
     async (setup?: {
       currency?: Currency;
@@ -3792,12 +4428,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       onboardingState,
       signInWithGoogle,
       signOut,
+      syncSupabaseAuth,
+      syncGuestAuth,
       completeOnboarding,
       resetOnboarding,
       voiceLoggingVisible,
       setVoiceLoggingVisible,
       celebrationExpense,
       celebrateExpense,
+      celebrateIncome,
+      celebrateTransaction,
+      armCelebration,
+      disarmCelebration,
       dismissCelebration,
       merchantMemoryPrompt,
       queueMerchantMemory,
@@ -3877,12 +4519,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       onboardingState,
       signInWithGoogle,
       signOut,
+      syncSupabaseAuth,
+      syncGuestAuth,
       completeOnboarding,
       resetOnboarding,
       voiceLoggingVisible,
       setVoiceLoggingVisible,
       celebrationExpense,
       celebrateExpense,
+      celebrateIncome,
+      celebrateTransaction,
+      armCelebration,
+      disarmCelebration,
       dismissCelebration,
       merchantMemoryPrompt,
       queueMerchantMemory,

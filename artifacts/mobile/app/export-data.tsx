@@ -23,7 +23,7 @@ import {
 } from "@/constants/tokens";
 
 export default function ExportDataScreen() {
-  const { exportData, transactions, accounts, categories } = useFinance();
+  const { exportData, transactions, accounts, categories, merchantRules } = useFinance();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const isDark = colors.canvas !== "#FFFFFF";
@@ -138,6 +138,15 @@ export default function ExportDataScreen() {
               Categories
             </Text>
           </View>
+          <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+          <View style={styles.statItem}>
+            <Text style={[styles.statValue, { color: colors.primary }]}>
+              {merchantRules.length}
+            </Text>
+            <Text style={[styles.statLabel, { color: colors.fgMuted }]}>
+              Memory
+            </Text>
+          </View>
         </View>
 
         {/* Option 1: Full JSON Backup */}
@@ -182,8 +191,9 @@ export default function ExportDataScreen() {
           </View>
 
           <Text style={[styles.cardDetail, { color: colors.fgMuted }]}>
-            Includes all transactions, accounts, custom categories, budgets, and
-            app preferences. Fully compatible with Zeno’s Restore feature.
+            Includes all transactions, accounts, custom categories, Smart Auto Drive
+            merchant memory rules, budgets, and app preferences. Fully compatible with
+            Zeno’s Restore feature.
           </Text>
 
           <Pressable

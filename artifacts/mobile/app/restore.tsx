@@ -99,8 +99,8 @@ export default function RestoreScreen() {
           Restore from Backup
         </Text>
         <Text style={[styles.description, { color: colors.fgMuted }]}>
-          Select a Zeno JSON backup file to restore your data. This will replace
-          all current data.
+          Select a Zeno JSON backup file to restore your transactions, accounts,
+          categories, and Smart Auto Drive merchant memory rules.
         </Text>
 
         <Pressable

@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/react-native";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { AppState } from "react-native";
 
 Sentry.init({
   dsn: "https://0c86f6079fb78fb72427b5b57d58253f@o4508620034473984.ingest.us.sentry.io/4512315183857664",
@@ -33,6 +34,7 @@ import {
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { FinanceProvider, useFinance } from "@/context/FinanceContext";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { WalkthroughProvider } from "@/context/WalkthroughContext";
 import { WalkthroughOverlay } from "@/components/walkthrough/WalkthroughOverlay";
 import { useColors } from "@/hooks/useColors";
@@ -40,42 +42,89 @@ import { VoiceLoggingModal } from "@/components/VoiceLoggingModal";
 import { ExpenseCelebrationModal } from "@/components/ExpenseCelebrationModal";
 import { MerchantMemoryModal } from "@/components/MerchantMemoryModal";
 import { preloadMascots } from "@/utils/mascotPreloader";
-import { Image, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFinancialNotifications } from "@/hooks/useFinancialNotifications";
 import { PostHogProvider } from "posthog-react-native";
 import { posthog } from "@/config/posthog";
+import { ZenoMomentsService, DeferredMoment } from "@/services/zenoMoments";
+import { ZenoMomentModal } from "@/components/moments/ZenoMomentModal";
+import { AppLockGate } from "@/components/security/AppLockGate";
 
 SplashScreen.preventAutoHideAsync();
 
 function ThemedApp() {
   useFinancialNotifications();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const {
     loading,
     onboardingState,
-    authState,
+    syncSupabaseAuth,
+    syncGuestAuth,
     voiceLoggingVisible,
     setVoiceLoggingVisible,
   } = useFinance();
+  const {
+    session,
+    profile,
+    accessState,
+    isAuthenticated,
+    isGuest,
+    isLoading: authLoading,
+  } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const isDark = colors.canvas === "#090B0A";
 
+  const [deferredMoment, setDeferredMoment] = useState<DeferredMoment | null>(null);
+
+  // Check for deferred moments when app is foregrounded
   useEffect(() => {
-    // Pre-warm mascot cache in background so all screens render mascots immediately
+    const checkDeferredMoments = async () => {
+      try {
+        const pending = await ZenoMomentsService.getPendingDeferredMoments();
+        if (pending && pending.length > 0) {
+          setDeferredMoment(pending[0]);
+          await ZenoMomentsService.clearDeferredMoments();
+        }
+      } catch {}
+    };
+
+    void checkDeferredMoments();
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void checkDeferredMoments();
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Pre-warm mascot cache in background so all screens render mascots immediately
+  useEffect(() => {
     void preloadMascots();
   }, []);
 
+  // Synchronize Supabase Auth or Guest identity to local FinanceContext
   useEffect(() => {
-    if (loading) return;
+    if (session?.user) {
+      void syncSupabaseAuth(session.user, profile);
+    } else if (isGuest) {
+      void syncGuestAuth();
+    } else {
+      void syncSupabaseAuth(null, null);
+    }
+  }, [session, profile, isGuest, syncSupabaseAuth, syncGuestAuth]);
 
-    // Hide native splash once both fonts and finance data are ready
+  const isAppReady = !loading && !authLoading;
+
+  useEffect(() => {
+    if (!isAppReady) return;
+
+    // Hide native splash once both fonts, auth session, and finance data are ready
     SplashScreen.hideAsync().catch(() => {});
 
+    const inAuthGroup = segments[0] === "(auth)";
     const currentSegment = segments[0] as string | undefined;
     const isAuthRoute =
+      inAuthGroup ||
       currentSegment === "welcome" ||
       currentSegment === "onboarding" ||
       currentSegment === "user-name" ||
@@ -83,69 +132,59 @@ function ThemedApp() {
     const isLegalRoute =
       currentSegment === "privacy" || currentSegment === "terms";
 
+    const hasAccess = accessState === "authenticated" || accessState === "guest";
+
+    // 1. Unauthenticated users must be redirected to (auth)/login
+    if (!hasAccess) {
+      if (!inAuthGroup && !isLegalRoute) {
+        router.replace("/(auth)/login" as never);
+      }
+      return;
+    }
+
+    // 2. In (auth) group:
+    // Never interrupt verify-otp or auth-success — they handle their own destination transitions
+    if (inAuthGroup) {
+      if (segments[1] === "auth-success" || segments[1] === "verify-otp") {
+        return;
+      }
+
+      // If already authenticated and sitting on login screen, route into the app
+      if (accessState === "authenticated" && inAuthGroup) {
+        if (!onboardingState.completed) {
+          router.replace("/welcome" as never);
+        } else {
+          router.replace("/(tabs)" as never);
+        }
+      }
+      return;
+    }
+
+    // Outside (auth) group:
     if (!onboardingState.completed) {
       if (!isAuthRoute && !isLegalRoute) {
         router.replace("/welcome" as never);
       }
     } else {
-      // If onboarding is completed and user is at root / index, send to tabs
-      if (!currentSegment || currentSegment === "index") {
+      // If onboarding is completed and user is at root / index / welcome, send to tabs
+      if (!currentSegment || currentSegment === "index" || currentSegment === "welcome") {
         router.replace("/(tabs)");
       }
     }
   }, [
-    loading,
+    isAppReady,
+    accessState,
     onboardingState.completed,
-    authState?.isAuthenticated,
     segments,
     router,
   ]);
 
   if (loading) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: "#FFFFFF",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingTop: insets.top,
-          paddingBottom: Math.max(insets.bottom, 28),
-        }}
-      >
-        <View
-          style={{ flex: 1, justifyContent: "center", alignItems: "center" }}
-        >
-          <Image
-            source={require("@/assets/images/zeno-logo.png")}
-            style={{ width: 140, height: 140 }}
-            resizeMode="contain"
-          />
-        </View>
-        <View style={{ alignItems: "center", marginBottom: 8 }}>
-          <Text
-            style={{
-              fontSize: 12,
-              color: "#4B5563",
-              letterSpacing: 0.6,
-              marginBottom: 3,
-            }}
-          >
-            developed by
-          </Text>
-          <Text
-            style={{
-              fontSize: 15,
-              fontWeight: "600",
-              color: "#000000",
-              letterSpacing: 0.2,
-            }}
-          >
-            @_sahiltech
-          </Text>
-        </View>
-      </View>
-    );
+    return null;
+  }
+
+  if (!isAppReady) {
+    return null;
   }
 
   return (
@@ -154,15 +193,17 @@ function ThemedApp() {
         <GestureHandlerRootView
           style={{ flex: 1, backgroundColor: colors.canvas }}
         >
-          <StatusBar style={isDark ? "light" : "dark"} />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              headerBackTitle: "Back",
-              contentStyle: { backgroundColor: colors.canvas },
-              animation: "default",
-            }}
-          >
+          <AppLockGate>
+            <StatusBar style={isDark ? "light" : "dark"} />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                headerBackTitle: "Back",
+                contentStyle: { backgroundColor: colors.canvas },
+                animation: "default",
+              }}
+            >
+            <Stack.Screen name="(auth)" options={{ headerShown: false }} />
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
             <Stack.Screen name="onboarding" options={{ headerShown: false }} />
             <Stack.Screen name="user-name" options={{ headerShown: false }} />
@@ -189,6 +230,10 @@ function ThemedApp() {
             />
             <Stack.Screen
               name="smart-auto-track"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="money-architect"
               options={{ headerShown: false }}
             />
             <Stack.Screen
@@ -231,6 +276,58 @@ function ThemedApp() {
               name="export-data"
               options={{ headerShown: false }}
             />
+            <Stack.Screen
+              name="subscriptions/index"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="subscriptions/select-service"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="subscriptions/calendar"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="subscriptions/new"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="subscriptions/[id]/index"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="subscriptions/[id]/edit"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="offer"
+              options={{
+                headerShown: false,
+                presentation: "fullScreenModal",
+                animation: "slide_from_bottom",
+              }}
+            />
+            <Stack.Screen
+              name="paywall"
+              options={{
+                headerShown: false,
+                presentation: "fullScreenModal",
+                animation: "slide_from_bottom",
+              }}
+            />
+            <Stack.Screen
+              name="zeno-moments"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="zeno-moments-permission"
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="security-privacy"
+              options={{ headerShown: false }}
+            />
           </Stack>
           <VoiceLoggingModal
             visible={voiceLoggingVisible}
@@ -239,6 +336,12 @@ function ThemedApp() {
           <WalkthroughOverlay />
           <ExpenseCelebrationModal />
           <MerchantMemoryModal />
+          <ZenoMomentModal
+            visible={!!deferredMoment}
+            moment={deferredMoment}
+            onDismiss={() => setDeferredMoment(null)}
+          />
+        </AppLockGate>
         </GestureHandlerRootView>
       </ErrorBoundary>
     </SafeAreaProvider>
@@ -256,11 +359,13 @@ function RootLayout() {
   if (!fontsLoaded && !fontError) return null;
 
   const app = (
-    <FinanceProvider>
-      <WalkthroughProvider>
-        <ThemedApp />
-      </WalkthroughProvider>
-    </FinanceProvider>
+    <AuthProvider>
+      <FinanceProvider>
+        <WalkthroughProvider>
+          <ThemedApp />
+        </WalkthroughProvider>
+      </FinanceProvider>
+    </AuthProvider>
   );
 
   return posthog ? (

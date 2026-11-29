@@ -1,5 +1,16 @@
 export const NOTIFICATION_BULLET = " \u2022 ";
 export const DEFAULT_EXPENSE_NOTIF_TITLE = "Expense tracked successfully";
+export const DEFAULT_INCOME_NOTIF_TITLE = "Income tracked successfully";
+
+/**
+ * Returns the appropriate notification title for a given transaction type/direction.
+ */
+export function getNotificationTitleForType(type?: string | null): string {
+  if (type && type.toUpperCase() === "INCOME") {
+    return DEFAULT_INCOME_NOTIF_TITLE;
+  }
+  return DEFAULT_EXPENSE_NOTIF_TITLE;
+}
 
 /**
  * Formats a financial amount for notification display with 2 decimal places.

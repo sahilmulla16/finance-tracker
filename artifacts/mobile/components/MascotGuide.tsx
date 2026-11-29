@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
+  Easing,
   ImageStyle,
   StyleProp,
   StyleSheet,
@@ -10,11 +11,6 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { radius, spacing } from "@/constants/tokens";
-import {
-  AnimatedMascot,
-  MascotLookDirection,
-  MascotMood,
-} from "@/components/mascot/AnimatedMascot";
 
 export type MascotType =
   | "welcome"
@@ -31,7 +27,14 @@ export type MascotType =
   | "joyful"
   | "hello"
   | "coin"
-  | "blushing";
+  | "blushing"
+  | "income"
+  | "income-popup"
+  | "privacy"
+  | "privacy-vault"
+  | "insights"
+  | "spending-insights"
+  | "jumping";
 
 /**
  * High-performance WebP mascot asset mapping.
@@ -54,6 +57,13 @@ export const MASCOT_MAP: Record<MascotType, number> = {
   hello: require("@/assets/images/Zeno-Mascot/Hello.webp"),
   coin: require("@/assets/images/Zeno-Mascot/Winking Cloud Mascot with Gold Rupee Coin.webp"),
   blushing: require("@/assets/images/Zeno-Mascot/Cute Blushing Mint Cloud Mascot.webp"),
+  income: require("@/assets/images/mascots/income-popup.webp"),
+  "income-popup": require("@/assets/images/mascots/income-popup.webp"),
+  privacy: require("@/assets/images/mascots/privacy-vault.webp"),
+  "privacy-vault": require("@/assets/images/mascots/privacy-vault.webp"),
+  insights: require("@/assets/images/mascots/spending-insights.gif"),
+  "spending-insights": require("@/assets/images/mascots/spending-insights.gif"),
+  jumping: require("@/assets/images/mascots/spending-insights.gif"),
 };
 
 /**
@@ -62,7 +72,7 @@ export const MASCOT_MAP: Record<MascotType, number> = {
  */
 export const MASCOT_PNG_MAP: Record<MascotType, number> = MASCOT_MAP;
 
-export interface MascotGuideProps {
+interface MascotGuideProps {
   mascot: MascotType;
   size?: number;
   floating?: boolean;
@@ -71,33 +81,12 @@ export interface MascotGuideProps {
   speechBubble?: string;
   glow?: boolean;
   priority?: "low" | "normal" | "high";
-  /**
-   * If true, renders the interactive AnimatedMascot with worklet-driven
-   * breathing, natural blinking, eye gaze glide, and tap response.
-   */
-  animated?: boolean;
-  /**
-   * Whether tap interaction is enabled when animated is true.
-   */
-  interactive?: boolean;
-  /**
-   * Mascot emotion/mood for the animated engine.
-   */
-  mood?: MascotMood;
-  /**
-   * Manual eye look direction.
-   */
-  lookDirection?: MascotLookDirection;
-  /**
-   * Callback when tapped.
-   */
-  onPress?: () => void;
 }
 
 /**
  * High-Performance Reusable Mascot Guide component for Zeno Finance.
  * Renders the official Mint/Teal Cloud mascot assets with instant off-thread decoding,
- * memory-disk caching, and optional Reanimated interactive motion engine.
+ * memory-disk caching, and zero artificial delays.
  */
 export function MascotGuide({
   mascot,
@@ -108,85 +97,43 @@ export function MascotGuide({
   speechBubble,
   glow = true,
   priority = "high",
-  animated = false,
-  interactive = true,
-  mood = "idle",
-  lookDirection,
-  onPress,
 }: MascotGuideProps) {
   const floatAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // If using the Reanimated motion engine, floating is handled natively in AnimatedMascot
-    if (!floating || animated) return;
+    if (!floating) return;
 
-    // Subtle gentle floating motion on native driver for static assets
+    floatAnim.setValue(0);
+    // Subtle gentle floating motion on native driver (single timing loop)
     const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(floatAnim, {
-          toValue: -6,
-          duration: 1800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(floatAnim, {
-          toValue: 0,
-          duration: 1800,
-          useNativeDriver: true,
-        }),
-      ]),
+      Animated.timing(floatAnim, {
+        toValue: 1,
+        duration: 3600,
+        easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      }),
     );
     animation.start();
 
-    return () => animation.stop();
-  }, [floatAnim, floating, animated]);
+    return () => {
+      animation.stop();
+      floatAnim.setValue(0);
+    };
+  }, [floatAnim, floating]);
+
+  const floatTranslateY = floatAnim.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0, -6, 0],
+  });
 
   const source = MASCOT_MAP[mascot] || MASCOT_MAP.welcome;
-
-  // When animated is true, render AnimatedMascot with Reanimated motion engine
-  if (animated) {
-    return (
-      <View style={[styles.container, style]}>
-        {/* Subtle ambient aura behind mascot */}
-        {glow && (
-          <View
-            style={[
-              styles.ambientAura,
-              {
-                width: size * 0.85,
-                height: size * 0.85,
-                borderRadius: (size * 0.85) / 2,
-              },
-            ]}
-            pointerEvents="none"
-          />
-        )}
-
-        {/* Speech bubble if provided */}
-        {speechBubble && (
-          <View style={styles.speechBubble}>
-            <Text style={styles.speechBubbleText}>{speechBubble}</Text>
-            <View style={styles.speechArrow} />
-          </View>
-        )}
-
-        <AnimatedMascot
-          size={size}
-          floating={floating}
-          interactive={interactive}
-          mood={mood}
-          lookDirection={lookDirection}
-          onPress={onPress}
-        />
-      </View>
-    );
-  }
 
   return (
     <Animated.View
       style={[
         styles.container,
         {
-          transform: [{ translateY: floatAnim }],
+          transform: [{ translateY: floatTranslateY }],
         },
         style,
       ]}
@@ -228,6 +175,7 @@ export function MascotGuide({
         priority={priority}
         cachePolicy="memory-disk"
         recyclingKey={`mascot-${mascot}`}
+        autoplay={true}
         transition={100}
       />
     </Animated.View>

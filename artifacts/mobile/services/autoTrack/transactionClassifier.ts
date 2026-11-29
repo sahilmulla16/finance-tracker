@@ -47,9 +47,15 @@ export function classifyTransaction(text: string): ClassificationResult {
   let direction: TransactionDirection = "UNKNOWN";
   let isDirectionAmbiguous = false;
 
-  const isRefund = /\b(?:refund(?:ed)?|cashback|reversal|reversed|credited\s+back|returned|credited\s+as\s+refund|money\s+refunded)\b/i.test(
-    lower,
-  );
+  const isCompletedCashback =
+    /\bcashback\b/i.test(lower) &&
+    /\b(?:credited|received|deposited|added\s+to)\b/i.test(lower);
+
+  const isRefund =
+    !isCompletedCashback &&
+    /\b(?:refund(?:ed)?|reversal|reversed|credited\s+back|returned|credited\s+as\s+refund|money\s+refunded)\b/i.test(
+      lower,
+    );
 
   // Transfer signals: STRICTLY money moving between user's own accounts.
   // Never classify a payment to a third party (e.g. Thakur) as a transfer.
@@ -84,10 +90,13 @@ export function classifyTransaction(text: string): ClassificationResult {
 
   // Credit signals: explicit money arriving into user's account
   const isCredit =
-    /\b(?:credited\s+(?:to|in|with|back)?|has\s+been\s+credited|is\s+credited|amount\s+credited|cr\s+to)\b/i.test(
+    /\b(?:credited\s+(?:to|in|with|by|for|back)?|has\s+been\s+credited|is\s+credited|amount\s+credited|cr\s+to|cr\s+by)\b/i.test(
       lower,
     ) ||
-    /\b(?:received\s+(?:rs\.?|inr|₹|from|in|into)|you\s+have\s+received|money\s+received|received\s+from)\b/i.test(
+    /\b(?:received\s+(?:rs\.?|inr|₹|from|in|into)|you\s+have\s+received|money\s+received|payment\s+received|amount\s+received|funds?\s+received|received\s+from|(?:rs\.?|inr|₹)?\s*[\d,.]+\s+received)\b/i.test(
+      lower,
+    ) ||
+    /\b(?:sent\s+you\b|sent\s+to\s+you\b|sent\s+by\b|transfer\s+from\b|by\s+transfer\s+from\b|inward\s+transfer\b)\b/i.test(
       lower,
     ) ||
     /\b(?:deposited\s+(?:in|into|to)?|salary\s+credited|salary\s+deposited|interest\s+credited|dividend\s+credited|bonus\s+credited)\b/i.test(
@@ -111,6 +120,9 @@ export function classifyTransaction(text: string): ClassificationResult {
     /\b(?:used\s+(?:at|for|on)|authorized\s+(?:for|at|on)?|approved\s+(?:on|for|at)?|utilized)\b/i.test(
       lower,
     ) ||
+    /\b(?:payment\s+to|payment\s+(?:of\s+.*?\s+)?(?:was\s+)?successful|order\s+(?:of\s+.*?\s+)?(?:was\s+)?successful)\b/i.test(
+      lower,
+    ) ||
     /\b(?:sent\s+to\b|sent\s+(?:rs\.?|inr|₹)?\s*[\d,]+.*?\bto\b|transfer(?:red)?\s+to\b|transfer\s+of\s+.*?\bto\b|upi\s+(?:payment|transfer)\s+to\b)\b/i.test(lower) ||
     (/\b(?:spent|paid|withdrawn|charged|purchase|purchased|billed|deducted|used|authorized|approved)\b/i.test(
       lower,
@@ -128,11 +140,11 @@ export function classifyTransaction(text: string): ClassificationResult {
   } else if (isCredit && isDebit) {
     // Both matched — check dominant context
     const hasDominantCredit =
-      /\b(?:credited\s+to\s+your\s+account|received\s+.*?\bfrom|salary\s+credited)\b/i.test(
+      /\b(?:credited\s+(?:to|by|with|in|for)|received\s+.*?\bfrom|received|salary\s+credited|sent\s+you|payment\s+received|amount\s+received|funds?\s+received|transfer\s+from|by\s+transfer\s+from)\b/i.test(
         lower,
       );
     const hasDominantDebit =
-      /\b(?:debited\s+from\s+your\s+account|spent\s+at|paid\s+to)\b/i.test(
+      /\b(?:debited\s+from\s+your\s+account|spent\s+at|paid\s+to|sent\s+to)\b/i.test(
         lower,
       );
 

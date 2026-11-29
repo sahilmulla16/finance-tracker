@@ -52,7 +52,9 @@ import {
   formatDate,
   formatTime,
   compareTransactionsByLatest,
+  getLocalDateString,
 } from "@/utils/format";
+import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import {
   spacing,
   radius,
@@ -61,6 +63,7 @@ import {
   lineHeight,
 } from "@/constants/tokens";
 import { registerQuickAddListener } from "@/utils/quickAddEvent";
+import { BiometricService } from "@/services/biometricService";
 import { getMerchantLogo, getBankLogo } from "@/utils/merchantLogos";
 import { suggestCategory } from "@/utils/categorySuggestions";
 import {
@@ -68,6 +71,7 @@ import {
   CategoryVisual,
   CategoryProgressCard,
   DeleteConfirmationModal,
+  MerchantLogo,
 } from "@/components/ui";
 import {
   AnimatedCardDeck,
@@ -79,18 +83,6 @@ import { AccessibilityDisclosureModal } from "@/components/AccessibilityDisclosu
 import { HomeScreenSkeleton } from "@/components/skeletons";
 import { getValidProfileImageUri } from "@/services/profileImageService";
 import { haptics } from "@/utils/haptics";
-
-function MerchantLogo({
-  description,
-  category,
-}: {
-  description: string;
-  category?: string;
-}) {
-  return (
-    <CategoryVisual categoryName={category || description} size="medium" />
-  );
-}
 
 function BankLogoIcon({ name }: { name: string }) {
   return <BankLogo accountName={name} size={42} showBorder />;
@@ -262,6 +254,8 @@ export default function HomeScreen() {
     getAccountBalance,
     savingsGoals,
     addFundsToGoal,
+    updateSavingsGoal,
+    deleteSavingsGoal,
     unreadNotificationsCount,
     deleteTransaction,
     voiceLoggingVisible,
@@ -278,9 +272,146 @@ export default function HomeScreen() {
     useState<Transaction | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [accountsVisible, setAccountsVisible] = useState(false);
+
+  // Automatically hide protected balances when moving to background
+  useEffect(() => {
+    if (!settings.biometricBalanceLockEnabled) return;
+
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      // Don't hide if the transition is just the native biometric prompt itself
+      if (BiometricService.isCurrentlyAuthenticating() || BiometricService.wasRecentlyAuthenticating(1500)) {
+        return;
+      }
+
+      if (nextState === "background" || nextState === "inactive") {
+        setBalanceVisible(false);
+        setAccountsVisible(false);
+      }
+    });
+
+    return () => sub.remove();
+  }, [settings.biometricBalanceLockEnabled]);
+
+  const handleToggleBalanceVisible = async () => {
+    // If currently visible, hide immediately without authentication
+    if (balanceVisible) {
+      void Haptics.selectionAsync();
+      setBalanceVisible(false);
+      return;
+    }
+
+    // If Protect Balances is OFF, reveal immediately
+    if (!settings.biometricBalanceLockEnabled) {
+      void Haptics.selectionAsync();
+      setBalanceVisible(true);
+      return;
+    }
+
+    // Protect Balances is ON: require biometric authentication
+    void Haptics.selectionAsync();
+    const result = await BiometricService.authenticateAsync({
+      promptMessage: "Authenticate to reveal your financial balance",
+    });
+
+    if (result.success) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setBalanceVisible(true);
+    }
+  };
+
+  const handleToggleAccountsVisible = async () => {
+    // If currently visible, hide immediately without authentication
+    if (accountsVisible) {
+      void Haptics.selectionAsync();
+      setAccountsVisible(false);
+      return;
+    }
+
+    // If Protect Balances is OFF, reveal immediately
+    if (!settings.biometricBalanceLockEnabled) {
+      void Haptics.selectionAsync();
+      setAccountsVisible(true);
+      return;
+    }
+
+    // Protect Balances is ON: require biometric authentication
+    void Haptics.selectionAsync();
+    const result = await BiometricService.authenticateAsync({
+      promptMessage: "Authenticate to reveal your wallet balances",
+    });
+
+    if (result.success) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setAccountsVisible(true);
+    }
+  };
   const [depositGoal, setDepositGoal] = useState<SavingsGoal | null>(null);
   const [depositAmount, setDepositAmount] = useState("");
   const [depositAccountId, setDepositAccountId] = useState<string>("");
+
+  // Edit Goal modal state on Home screen
+  const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [editGoalName, setEditGoalName] = useState("");
+  const [editGoalTarget, setEditGoalTarget] = useState("");
+  const [editGoalCurrent, setEditGoalCurrent] = useState("");
+  const [editGoalDate, setEditGoalDate] = useState("");
+  const [editCalendarVisible, setEditCalendarVisible] = useState(false);
+  const [goalToDelete, setGoalToDelete] = useState<SavingsGoal | null>(null);
+  const [deleteGoalModalVisible, setDeleteGoalModalVisible] = useState(false);
+
+  const handleOpenEditGoal = (goal: SavingsGoal) => {
+    void Haptics.selectionAsync();
+    setEditingGoal(goal);
+    setEditGoalName(goal.name);
+    setEditGoalTarget(String(goal.targetAmount));
+    setEditGoalCurrent(String(goal.currentAmount));
+    setEditGoalDate(goal.targetDate || "");
+  };
+
+  const handleSaveEditGoal = async () => {
+    if (!editingGoal) return;
+    const target = Number(editGoalTarget.replace(/,/g, ""));
+    const current = Number(editGoalCurrent.replace(/,/g, "")) || 0;
+
+    if (!editGoalName.trim()) {
+      Alert.alert("Required", "Please enter a goal name.");
+      return;
+    }
+    if (!target || target <= 0) {
+      Alert.alert("Required", "Please enter a valid target amount.");
+      return;
+    }
+
+    void Haptics.selectionAsync();
+    const updated: SavingsGoal = {
+      ...editingGoal,
+      name: editGoalName.trim(),
+      targetAmount: target,
+      currentAmount: current,
+      targetDate: editGoalDate || undefined,
+    };
+    await updateSavingsGoal(updated);
+    setEditingGoal(null);
+  };
+
+  const handleDeleteGoalFromHome = () => {
+    if (!editingGoal) return;
+    const target = editingGoal;
+    setEditingGoal(null);
+    setTimeout(() => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setGoalToDelete(target);
+      setDeleteGoalModalVisible(true);
+    }, 150);
+  };
+
+  const handleConfirmDeleteGoal = async () => {
+    if (!goalToDelete) return;
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    await deleteSavingsGoal(goalToDelete.id);
+    setDeleteGoalModalVisible(false);
+    setGoalToDelete(null);
+  };
 
   // Accessibility Quick Add state for natural user flow prompt
   const [a11yStatus, setA11yStatus] = useState<
@@ -451,7 +582,7 @@ export default function HomeScreen() {
       <ScrollView
         contentContainerStyle={{
           paddingTop: insets.top + spacing[4],
-          paddingBottom: 120,
+          paddingBottom: 100 + Math.max(insets.bottom, 16),
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -531,8 +662,9 @@ export default function HomeScreen() {
                 : `${currencySymbol(settings.currency)}••••••`}
             </Text>
             <Pressable
-              onPress={() => setBalanceVisible(!balanceVisible)}
+              onPress={handleToggleBalanceVisible}
               style={[styles.eyeBtn, { backgroundColor: colors.surface }]}
+              accessibilityLabel={balanceVisible ? "Hide total balance" : "Reveal total balance"}
             >
               <Feather
                 name={balanceVisible ? "eye" : "eye-off"}
@@ -568,9 +700,11 @@ export default function HomeScreen() {
           <AnimatedPressable
             style={styles.quickAction}
             hapticFeedback="medium"
+            accessibilityRole="button"
+            accessibilityLabel="Subscriptions"
             onPress={() => {
-              setQuickAddType("TRANSFER");
-              setQuickAdd(true);
+              void haptics.selection();
+              router.push("/subscriptions" as any);
             }}
           >
             <View
@@ -579,10 +713,10 @@ export default function HomeScreen() {
                 { backgroundColor: colors.surface },
               ]}
             >
-              <Feather name="arrow-right" size={20} color={colors.fg} />
+              <Feather name="repeat" size={20} color={colors.fg} />
             </View>
             <Text style={[styles.quickActionLabel, { color: colors.fgMuted }]}>
-              Transfer
+              Subs
             </Text>
           </AnimatedPressable>
           <AnimatedPressable
@@ -695,10 +829,11 @@ export default function HomeScreen() {
             </Text>
             <View style={styles.sectionActions}>
               <AnimatedPressable
-                onPress={() => setAccountsVisible(!accountsVisible)}
+                onPress={handleToggleAccountsVisible}
                 style={[styles.eyeBtn, { backgroundColor: colors.surface }]}
                 hitSlop={8}
                 hapticFeedback="light"
+                accessibilityLabel={accountsVisible ? "Hide wallet balances" : "Reveal wallet balances"}
               >
                 <Feather
                   name={accountsVisible ? "eye" : "eye-off"}
@@ -772,8 +907,10 @@ export default function HomeScreen() {
                         size="medium"
                       />
                     ) : (
-                      <CategoryVisual
-                        categoryName={tx.category || tx.description}
+                      <MerchantLogo
+                        merchant={tx.counterparty}
+                        description={tx.description}
+                        category={tx.category}
                         size="medium"
                       />
                     )}
@@ -852,55 +989,53 @@ export default function HomeScreen() {
                 gap: spacing[2],
               }}
             >
+              <View
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: `${colors.primary}18`,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Feather name="target" size={17} color={colors.primary} />
+              </View>
               <Text style={[styles.sectionTitle, { color: colors.fg }]}>
                 Savings Goals
               </Text>
               <View
                 style={[
                   styles.savingsBadge,
-                  { backgroundColor: `${colors.primary}18` },
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255, 255, 255, 0.08)"
+                      : "rgba(0, 0, 0, 0.06)",
+                  },
                 ]}
               >
                 <Text
-                  style={[styles.savingsBadgeText, { color: colors.primary }]}
+                  style={[styles.savingsBadgeText, { color: colors.fg }]}
                 >
                   {savingsGoals.length}
                 </Text>
               </View>
             </View>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing[3],
-              }}
+            <Pressable
+              onPress={() => router.push("/savings")}
+              style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
             >
-              <Pressable
-                onPress={() => router.push("/savings")}
-                hitSlop={8}
-                style={[
-                  styles.homePlusAction,
-                  { backgroundColor: `${colors.primary}18` },
-                ]}
+              <Text
+                style={[styles.txSectionAction, { color: colors.primary }]}
               >
-                <Feather name="plus" size={16} color={colors.primary} />
-              </Pressable>
-              <Pressable
-                onPress={() => router.push("/savings")}
-                style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-              >
-                <Text
-                  style={[styles.txSectionAction, { color: colors.primary }]}
-                >
-                  View all
-                </Text>
-                <Feather
-                  name="chevron-right"
-                  size={14}
-                  color={colors.primary}
-                />
-              </Pressable>
-            </View>
+                View all
+              </Text>
+              <Feather
+                name="chevron-right"
+                size={14}
+                color={colors.primary}
+              />
+            </Pressable>
           </View>
 
           {savingsGoals.length === 0 ? (
@@ -928,9 +1063,10 @@ export default function HomeScreen() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              style={{ marginHorizontal: -spacing[4] }}
               contentContainerStyle={{
                 gap: spacing[3],
-                paddingRight: spacing[4],
+                paddingHorizontal: spacing[4],
               }}
             >
               {savingsGoals.map((goal) => (
@@ -945,7 +1081,13 @@ export default function HomeScreen() {
                   targetDate={goal.targetDate}
                   isGoal={true}
                   currency={settings.currency}
-                  onPress={() => router.push("/savings")}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    setDepositGoal(goal);
+                    setDepositAmount("");
+                    const def = accounts.find((a) => a.isDefault) || accounts[0];
+                    setDepositAccountId(def?.id || "");
+                  }}
                   onAddPress={() => {
                     void Haptics.selectionAsync();
                     setDepositGoal(goal);
@@ -953,6 +1095,7 @@ export default function HomeScreen() {
                     const def = accounts.find((a) => a.isDefault) || accounts[0];
                     setDepositAccountId(def?.id || "");
                   }}
+                  onLongPress={() => handleOpenEditGoal(goal)}
                 />
               ))}
             </ScrollView>
@@ -1176,6 +1319,214 @@ export default function HomeScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Centered Edit Goal Modal */}
+      <Modal
+        visible={!!editingGoal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setEditingGoal(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlayCenter}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setEditingGoal(null)}
+          />
+          <View
+            style={[
+              styles.modalCardCenter,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                maxHeight: "85%",
+              },
+            ]}
+          >
+            <View style={styles.modalHeaderRow}>
+              <Text style={[styles.modalCardTitle, { color: colors.fg }]}>
+                Edit Savings Goal
+              </Text>
+              <Pressable
+                onPress={() => setEditingGoal(null)}
+                hitSlop={8}
+                style={[
+                  styles.modalCloseBtn,
+                  { backgroundColor: colors.surfaceRecessed },
+                ]}
+              >
+                <Feather name="x" size={16} color={colors.fgMuted} />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Goal Name */}
+              <Text style={[styles.inputLabel, { color: colors.fgMuted }]}>
+                GOAL NAME
+              </Text>
+              <TextInput
+                value={editGoalName}
+                onChangeText={setEditGoalName}
+                placeholder="e.g. New Laptop, Emergency Fund"
+                placeholderTextColor={colors.fgSubtle}
+                style={[
+                  styles.textInput,
+                  { backgroundColor: colors.surfaceRecessed, color: colors.fg },
+                ]}
+              />
+
+              {/* Target Amount */}
+              <Text style={[styles.inputLabel, { color: colors.fgMuted }]}>
+                TARGET AMOUNT ({currencySymbol(settings.currency)})
+              </Text>
+              <TextInput
+                value={editGoalTarget}
+                onChangeText={(v) => setEditGoalTarget(v.replace(/[^0-9.]/g, ""))}
+                placeholder="50000"
+                placeholderTextColor={colors.fgSubtle}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.textInput,
+                  { backgroundColor: colors.surfaceRecessed, color: colors.fg },
+                ]}
+              />
+
+              {/* Current Saved Amount */}
+              <Text style={[styles.inputLabel, { color: colors.fgMuted }]}>
+                CURRENT SAVED ({currencySymbol(settings.currency)})
+              </Text>
+              <TextInput
+                value={editGoalCurrent}
+                onChangeText={(v) =>
+                  setEditGoalCurrent(v.replace(/[^0-9.]/g, ""))
+                }
+                placeholder="0"
+                placeholderTextColor={colors.fgSubtle}
+                keyboardType="decimal-pad"
+                style={[
+                  styles.textInput,
+                  { backgroundColor: colors.surfaceRecessed, color: colors.fg },
+                ]}
+              />
+
+              {/* Target Date */}
+              <Text style={[styles.inputLabel, { color: colors.fgMuted }]}>
+                TARGET DATE (OPTIONAL)
+              </Text>
+              <Pressable
+                onPress={() => setEditCalendarVisible(true)}
+                style={[
+                  styles.targetDateSelector,
+                  {
+                    backgroundColor: colors.surfaceRecessed,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Feather
+                  name="calendar"
+                  size={16}
+                  color={editGoalDate ? colors.primary : colors.fgMuted}
+                  style={{ marginRight: 8 }}
+                />
+                <Text
+                  style={[
+                    styles.targetDateText,
+                    { color: editGoalDate ? colors.fg : colors.fgSubtle },
+                  ]}
+                >
+                  {editGoalDate || "Select target date"}
+                </Text>
+                {editGoalDate ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      setEditGoalDate("");
+                    }}
+                    hitSlop={8}
+                    style={{ marginLeft: "auto", padding: 4 }}
+                  >
+                    <Feather name="x-circle" size={14} color={colors.fgMuted} />
+                  </Pressable>
+                ) : (
+                  <Feather
+                    name="chevron-right"
+                    size={16}
+                    color={colors.fgSubtle}
+                    style={{ marginLeft: "auto" }}
+                  />
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={handleSaveEditGoal}
+                style={[
+                  styles.submitBtn,
+                  { backgroundColor: colors.primary, marginTop: spacing[4] },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.submitBtnText,
+                    { color: colors.onPrimary },
+                  ]}
+                >
+                  Save Changes
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleDeleteGoalFromHome}
+                style={[
+                  styles.deleteGoalBtn,
+                  {
+                    backgroundColor: `${colors.error}14`,
+                    borderColor: `${colors.error}35`,
+                  },
+                ]}
+              >
+                <Feather name="trash-2" size={16} color={colors.error} />
+                <Text
+                  style={[styles.deleteGoalBtnText, { color: colors.error }]}
+                >
+                  Delete Goal
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Date Picker Modal for Edit Goal */}
+      <DateTimePickerModal
+        visible={editCalendarVisible}
+        currentDate={editGoalDate || getLocalDateString(new Date())}
+        onConfirm={(date) => {
+          setEditGoalDate(date);
+          setEditCalendarVisible(false);
+        }}
+        onClose={() => setEditCalendarVisible(false)}
+      />
+
+      {/* Delete Goal Confirmation Modal */}
+      <DeleteConfirmationModal
+        visible={deleteGoalModalVisible}
+        title="Delete Savings Goal"
+        message={
+          goalToDelete
+            ? `Are you sure you want to delete "${goalToDelete.name}"? Any accumulated balance in this goal will be removed.`
+            : "Are you sure you want to delete this goal?"
+        }
+        confirmText="Delete Goal"
+        onConfirm={() => void handleConfirmDeleteGoal()}
+        onCancel={() => {
+          setDeleteGoalModalVisible(false);
+          setGoalToDelete(null);
+        }}
+      />
 
       <QuickAddModal
         visible={quickAdd || !!editingTransaction}
@@ -1898,6 +2249,33 @@ const styles = StyleSheet.create({
     marginBottom: spacing[2],
   },
   submitBtnText: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.semibold,
+  },
+  targetDateSelector: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    marginBottom: spacing[4],
+  },
+  targetDateText: {
+    fontSize: fontSize.base,
+  },
+  deleteGoalBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    marginTop: spacing[3],
+    marginBottom: spacing[2],
+  },
+  deleteGoalBtnText: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,
   },

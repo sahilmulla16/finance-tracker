@@ -1,6 +1,10 @@
+export type AuthAccessState = "authenticated" | "guest" | "unauthenticated";
+
 export type LocalAuthState = {
   isAuthenticated: boolean;
-  provider: "google" | "local";
+  isGuest?: boolean;
+  accessState?: AuthAccessState;
+  provider: "google" | "local" | "supabase_email" | "guest";
   userId: string;
   displayName: string;
   email: string;
@@ -29,4 +33,3 @@ export const DEFAULT_ONBOARDING_STATE: OnboardingState = {
   completed: false,
   version: CURRENT_ONBOARDING_VERSION,
 };
-

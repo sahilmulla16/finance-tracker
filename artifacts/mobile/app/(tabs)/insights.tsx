@@ -511,7 +511,7 @@ export default function InsightsScreen() {
         <Text style={[styles.headerTitle, { color: colors.fg }]}>
           Analytics
         </Text>
-        <View style={{ width: 42 }} />
+        <View style={{ width: 40 }} />
       </View>
 
       <ScrollView

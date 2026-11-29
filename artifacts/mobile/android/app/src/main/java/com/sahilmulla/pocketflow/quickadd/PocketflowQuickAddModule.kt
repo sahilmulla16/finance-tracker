@@ -94,27 +94,20 @@ class PocketflowQuickAddModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun openNotificationListenerSettings(promise: Promise) {
         try {
-            val context = reactApplicationContext
+            val context = reactApplicationContext.currentActivity ?: reactApplicationContext
             val intent = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                promise.resolve(true)
-            } else {
-                val appSettingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                context.startActivity(appSettingsIntent)
-                promise.resolve(true)
-            }
+            context.startActivity(intent)
+            promise.resolve(true)
         } catch (e: Exception) {
             try {
-                val fallbackIntent = Intent(Settings.ACTION_SETTINGS).apply {
+                val appSettingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", reactApplicationContext.packageName, null)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                reactApplicationContext.startActivity(fallbackIntent)
+                val context = reactApplicationContext.currentActivity ?: reactApplicationContext
+                context.startActivity(appSettingsIntent)
                 promise.resolve(true)
             } catch (ex: Exception) {
                 promise.reject("NOTIFICATION_LISTENER_SETTINGS_ERROR", ex.message, ex)

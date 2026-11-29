@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment details</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+@property --c1 { syntax: "<color>"; inherits: true; initial-value: #2b3340; }
+@property --c2 { syntax: "<color>"; inherits: true; initial-value: #10151c; }
+@property --c3 { syntax: "<color>"; inherits: true; initial-value: #6b7a90; }
+
+:root {
+  --c1: #2b3340; --c2: #10151c; --c3: #6b7a90;
+  --paper: #e9edf0;
+  --panel: #f8fafb;
+  --ink: #131a23;
+  --muted: #5d6874;
+  --line: #cdd5dc;
+  --error: #b3261e;
+  --sans: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --mono: "Spline Sans Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  transition: --c1 .6s ease, --c2 .6s ease, --c3 .6s ease;
+}
+[data-bank="hdfc"]  { --c1:#0e4a94; --c2:#0a1f45; --c3:#e0262f; }
+[data-bank="sbi"]   { --c1:#2a7de1; --c2:#0b3180; --c3:#7fd0ff; }
+[data-bank="icici"] { --c1:#e9772c; --c2:#8a2a14; --c3:#ffc27a; }
+[data-bank="axis"]  { --c1:#9c2257; --c2:#43102a; --c3:#ff8fb8; }
+[data-bank="kotak"] { --c1:#d9262d; --c2:#640d15; --c3:#ff9a8f; }
+[data-bank="boi"]   { --c1:#0b55ad; --c2:#0a2a5e; --c3:#f08a24; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1040px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  overflow: hidden;
+}
+
+/* ---------- Left: preview ---------- */
+.preview {
+  padding: 48px 40px;
+  background:
+    radial-gradient(120% 80% at 10% 0%, color-mix(in srgb, var(--c1) 22%, transparent), transparent 60%),
+    color-mix(in srgb, var(--c2) 10%, var(--paper));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 28px;
+  transition: background .6s ease;
+}
+.preview h1 {
+  margin: 0;
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.05;
+}
+.preview p.sub { margin: 8px 0 0; color: var(--muted); max-width: 34ch; line-height: 1.45; }
+
+.stage { perspective: 1400px; -webkit-perspective: 1400px; width: 100%; max-width: 420px; }
+.stage.flipping { animation: lift .9s ease-in-out; }
+@keyframes lift {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-10px) scale(1.05); }
+}
+.card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.586;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform .9s cubic-bezier(.45,.05,.25,1);
+}
+.card.flipped { transform: rotateY(180deg); }
+.face {
+  position: absolute; inset: 0;
+  border-radius: 20px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  color: #fff;
+  background:
+    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--c3) 55%, transparent), transparent 62%),
+    linear-gradient(135deg, var(--c1), var(--c2));
+  box-shadow: 0 30px 50px -22px color-mix(in srgb, var(--c2) 80%, #000), 0 2px 0 rgba(255,255,255,.18) inset;
+}
+.face::after { /* subtle sheen */
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.12) 48%, transparent 60%);
+  pointer-events: none;
+}
+.front { padding: 22px 24px; display: grid; grid-template-rows: auto 1fr auto auto; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bank { font-weight: 800; font-size: 1.15rem; letter-spacing: -.01em; min-height: 1.4em; }
+.ctype { font-size: .72rem; font-weight: 600; opacity: .85; padding: 3px 9px; border: 1px solid rgba(255,255,255,.5); border-radius: 99px; }
+.chip { width: 44px; height: 34px; align-self: center; margin-top: 4px; }
+.number {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: clamp(1.05rem, 4.6vw, 1.55rem);
+  letter-spacing: .06em;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0,0,0,.25);
+}
+.bottom { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; gap: 10px; }
+.meta { display: flex; gap: 22px; min-width: 0; }
+.meta small { display: block; font-size: .62rem; opacity: .7; margin-bottom: 2px; }
+.meta .holder { font-weight: 600; font-size: .9rem; letter-spacing: .04em; text-transform: uppercase; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta .exp { font-family: var(--mono); font-size: .9rem; }
+.logo { height: 38px; min-width: 64px; display: flex; align-items: center; justify-content: flex-end; }
+.logo svg { height: 100%; width: auto; display: block; }
+
+.back { transform: rotateY(180deg); }
+.stripe { position: absolute; left: 0; right: 0; top: 30px; height: 44px; background: #0b0d10; }
+.sig {
+  position: absolute; left: 24px; right: 24px; top: 98px; height: 40px;
+  background: repeating-linear-gradient(135deg, #f1f1ee 0 6px, #e1e1dc 6px 12px);
+  border-radius: 6px; color: #151515;
+  display: flex; align-items: center; justify-content: flex-end; padding-right: 14px;
+  font-family: var(--mono); font-weight: 500; font-size: 1.05rem; letter-spacing: .12em;
+}
+.back .fine { position: absolute; left: 24px; right: 24px; bottom: 20px; font-size: .68rem; opacity: .75; line-height: 1.4; }
+.back .logo { position: absolute; right: 24px; bottom: 54px; height: 30px; }
+
+.hint { font-size: .85rem; color: var(--muted); margin: 0; }
+
+/* ---------- Right: form ---------- */
+form { padding: 48px 40px; display: grid; gap: 18px; align-content: center; }
+form h2 { margin: 0 0 4px; font-size: 1.3rem; font-weight: 800; letter-spacing: -.01em; }
+.field { display: grid; gap: 6px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+label, legend { font-size: .85rem; font-weight: 600; padding: 0; }
+input[type="text"], select {
+  font: inherit; color: var(--ink);
+  width: 100%;
+  padding: 13px 14px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+  appearance: none;
+  -webkit-appearance: none;
+}
+select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%235d6874' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat; background-position: right 14px center; padding-right: 38px;
+}
+input.mono { font-family: var(--mono); letter-spacing: .04em; }
+input:focus-visible, select:focus-visible { border-color: var(--c1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c1) 22%, transparent); }
+.field.invalid input, .field.invalid select { border-color: var(--error); }
+.err { color: var(--error); font-size: .8rem; min-height: 0; display: none; }
+.field.invalid .err { display: block; }
+
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: #e3e8ec; border-radius: 12px; padding: 4px; gap: 4px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+  text-align: center; padding: 9px; border-radius: 9px; cursor: pointer;
+  font-weight: 600; color: var(--muted); transition: background .15s, color .15s;
+}
+.seg input:checked + label { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg input:focus-visible + label { outline: 3px solid color-mix(in srgb, var(--c1) 45%, transparent); }
+
+button {
+  font: inherit; font-weight: 700; cursor: pointer;
+  padding: 15px 18px; border: 0; border-radius: 14px;
+  color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2));
+  transition: transform .12s, filter .15s;
+  margin-top: 6px;
+}
+button:hover { filter: brightness(1.08); }
+button:active { transform: translateY(1px); }
+button:focus-visible { outline: 3px solid color-mix(in srgb, var(--c1) 45%, transparent); outline-offset: 3px; }
+.status { font-size: .88rem; min-height: 1.2em; margin: 0; color: var(--muted); }
+.status.ok { color: #1b6b3a; font-weight: 600; }
+
+@media (max-width: 820px) {
+  /* page fills the screen so the preview can stay pinned to the viewport */
+  html { scroll-padding-top: 230px; } /* keeps focused fields clear of the pinned card */
+  body { display: block; padding: 0; }
+  .wrap {
+    grid-template-columns: 1fr;
+    border: 0; border-radius: 0;
+    overflow: visible; /* overflow:hidden would break position:sticky */
+    min-height: 100vh;
+  }
+
+  /* LEFT section becomes the fixed top section on mobile */
+  .preview {
+    position: sticky; top: 0; z-index: 20;
+    padding: 18px 16px 16px;
+    gap: 0;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 12px 24px -16px rgba(0,0,0,.35);
+  }
+  .preview .intro, .preview .hint { display: none; }
+  .stage { max-width: 280px; }
+  .front { padding: 16px 18px; }
+  .bank { font-size: 1rem; }
+  .ctype { font-size: .65rem; padding: 2px 8px; }
+  .chip { width: 38px; height: 29px; }
+  .number { font-size: 1.05rem; }
+  .meta { gap: 16px; }
+  .meta .holder { max-width: 120px; font-size: .78rem; }
+  .meta .exp { font-size: .8rem; }
+  .logo { height: 30px; min-width: 50px; }
+  .stripe { top: 22px; height: 34px; }
+  .sig { left: 18px; right: 18px; top: 76px; height: 32px; font-size: .95rem; }
+  .back .logo { right: 18px; bottom: 44px; height: 24px; }
+  .back .fine { left: 18px; right: 18px; bottom: 14px; font-size: .6rem; }
+
+  /* RIGHT section scrolls underneath */
+  form { padding: 24px 20px 48px; align-content: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { transition: none; }
+  .stage.flipping { animation: none; }
+}
+</style>
+</head>
+<body data-bank="">
+<div class="wrap">
+
+  <!-- LEFT: live card preview -->
+  <section class="preview" aria-label="Card preview">
+    <div class="intro">
+      <h1>Payment details</h1>
+      <p class="sub">Your card updates on this side as you fill in the details.</p>
+    </div>
+
+    <div class="stage">
+      <div class="card" id="card">
+        <div class="face front">
+          <div class="top">
+            <div class="bank" id="pvBank">Your bank</div>
+            <span class="ctype" id="pvType">Credit</span>
+          </div>
+          <svg class="chip" viewBox="0 0 44 34" aria-hidden="true">
+            <rect x="1" y="1" width="42" height="32" rx="6" fill="#e6c36a" stroke="#b8923a"/>
+            <path d="M1 12h14v10H1M43 12H29v10h14M15 1v32M29 1v32M15 12h14M15 22h14" fill="none" stroke="#b8923a" stroke-width="1.2"/>
+          </svg>
+          <div class="number" id="pvNumber">•••• •••• •••• ••••</div>
+          <div class="bottom">
+            <div class="meta">
+              <div><small>Cardholder</small><div class="holder" id="pvName">Your name</div></div>
+              <div><small>Expires</small><div class="exp" id="pvExp">MM/YY</div></div>
+            </div>
+            <div class="logo" id="pvLogo"></div>
+          </div>
+        </div>
+
+        <div class="face back">
+          <div class="stripe"></div>
+          <div class="sig" id="pvCvv">•••</div>
+          <div class="logo" id="pvLogoBack"></div>
+          <div class="fine">The 3 or 4 digit security code is printed on the back of your card.</div>
+        </div>
+      </div>
+    </div>
+    <p class="hint">The card turns over when you enter the CVV.</p>
+  </section>
+
+  <!-- RIGHT: details form -->
+  <form id="form" novalidate>
+    <h2>Card information</h2>
+
+    <div class="field" id="f-number">
+      <label for="number">Card number</label>
+      <input class="mono" type="text" id="number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 5678 9012 3456">
+      <span class="err"></span>
+    </div>
+
+    <div class="row">
+      <div class="field" id="f-provider">
+        <label for="provider">Card provider</label>
+        <select id="provider">
+          <option value="auto">Detect from number</option>
+          <option value="visa">Visa</option>
+          <option value="mastercard">Mastercard</option>
+          <option value="rupay">RuPay</option>
+          <option value="amex">American Express</option>
+        </select>
+        <span class="err"></span>
+      </div>
+      <div class="field" id="f-bank">
+        <label for="bank">Bank</label>
+        <select id="bank">
+          <option value="">Select your bank</option>
+          <option value="hdfc">HDFC Bank</option>
+          <option value="sbi">State Bank of India</option>
+          <option value="icici">ICICI Bank</option>
+          <option value="axis">Axis Bank</option>
+          <option value="kotak">Kotak Mahindra Bank</option>
+          <option value="boi">Bank of India</option>
+          <option value="other">Other bank</option>
+        </select>
+        <span class="err">Choose your bank.</span>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Card type</legend>
+      <div class="seg">
+        <input type="radio" name="ctype" id="t-credit" value="Credit" checked>
+        <label for="t-credit">Credit</label>
+        <input type="radio" name="ctype" id="t-debit" value="Debit">
+        <label for="t-debit">Debit</label>
+      </div>
+    </fieldset>
+
+    <div class="field" id="f-name">
+      <label for="name">Name on card</label>
+      <input type="text" id="name" autocomplete="cc-name" placeholder="As printed on your card" maxlength="26">
+      <span class="err">Enter the name on your card.</span>
+    </div>
+
+    <div class="row">
+      <div class="field" id="f-exp">
+        <label for="exp">Expiry date</label>
+        <input class="mono" type="text" id="exp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5">
+        <span class="err"></span>
+      </div>
+      <div class="field" id="f-cvv">
+        <label for="cvv">CVV</label>
+        <input class="mono" type="text" id="cvv" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4">
+        <span class="err"></span>
+      </div>
+    </div>
+
+    <button type="submit" id="submit">Save payment details</button>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </form>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    card: $('card'), body: document.body,
+    number: $('number'), provider: $('provider'), bank: $('bank'),
+    name: $('name'), exp: $('exp'), cvv: $('cvv'),
+    pvBank: $('pvBank'), pvType: $('pvType'), pvNumber: $('pvNumber'),
+    pvName: $('pvName'), pvExp: $('pvExp'), pvCvv: $('pvCvv'),
+    pvLogo: $('pvLogo'), pvLogoBack: $('pvLogoBack'),
+    form: $('form'), status: $('status'), submit: $('submit')
+  };
+
+  const LOGOS = {
+    visa: '<svg viewBox="0 0 90 38"><text x="88" y="29" text-anchor="end" font-family="Georgia,serif" font-style="italic" font-weight="700" font-size="32" fill="#fff" letter-spacing="-1">VISA</text></svg>',
+    mastercard: '<svg viewBox="0 0 64 40"><circle cx="22" cy="20" r="16" fill="#eb001b"/><circle cx="42" cy="20" r="16" fill="#f79e1b"/><path d="M32 7.2a16 16 0 0 1 0 25.6 16 16 0 0 1 0-25.6z" fill="#ff5f00"/></svg>',
+    rupay: '<svg viewBox="0 0 90 38"><text x="88" y="25" text-anchor="end" font-family="Arial,sans-serif" font-weight="800" font-size="24" fill="#fff">RuPay</text><path d="M60 31l10-6 10 6z" fill="#f58220"/><path d="M60 31l10-6v6z" fill="#1c8a4a"/></svg>',
+    amex: '<svg viewBox="0 0 70 38"><rect x="2" y="4" width="66" height="30" rx="5" fill="#fff" fill-opacity=".92"/><text x="35" y="25" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="14" fill="#1f6fb5">AMEX</text></svg>'
+  };
+
+  const BANK_NAMES = {
+    hdfc: 'HDFC Bank', sbi: 'State Bank of India', icici: 'ICICI Bank',
+    axis: 'Axis Bank', kotak: 'Kotak Mahindra Bank', boi: 'Bank of India', other: 'Your bank'
+  };
+
+  const digitsOf = (s) => s.replace(/\D/g, '');
+
+  function detect(d) {
+    if (/^3[47]/.test(d)) return 'amex';
+    if (/^4/.test(d)) return 'visa';
+    if (/^(5[1-5]|2[2-7])/.test(d)) return 'mastercard';
+    if (/^(60|65|81|82|508)/.test(d)) return 'rupay';
+    return null;
+  }
+  function currentProvider() {
+    const picked = el.provider.value;
+    if (picked !== 'auto') return picked;
+    return detect(digitsOf(el.number.value));
+  }
+  function layout(provider) {
+    return provider === 'amex' ? { groups: [4, 6, 5], max: 15, cvv: 4 }
+                               : { groups: [4, 4, 4, 4], max: 16, cvv: 3 };
+  }
+  function group(str, groups) {
+    const out = []; let i = 0;
+    for (const g of groups) { if (i >= str.length) break; out.push(str.slice(i, i + g)); i += g; }
+    return out.join(' ');
+  }
+
+  function render() {
+    const provider = currentProvider();
+    const L = layout(provider);
+
+    // number: input + preview
+    let d = digitsOf(el.number.value).slice(0, L.max);
+    el.number.value = group(d, L.groups);
+    el.pvNumber.textContent = group(d.padEnd(L.max, '•'), L.groups);
+
+    // provider logo on both faces
+    const logo = provider ? LOGOS[provider] : '';
+    el.pvLogo.innerHTML = logo;
+    el.pvLogoBack.innerHTML = logo;
+
+    // bank
+    const bank = el.bank.value;
+    el.body.setAttribute('data-bank', bank === 'other' ? '' : bank);
+    el.pvBank.textContent = bank ? BANK_NAMES[bank] : 'Your bank';
+
+    // card type
+    el.pvType.textContent = document.querySelector('input[name="ctype"]:checked').value;
+
+    // name
+    el.pvName.textContent = el.name.value.trim() || 'Your name';
+
+    // expiry
+    el.pvExp.textContent = el.exp.value || 'MM/YY';
+
+    // cvv
+    const cv = digitsOf(el.cvv.value).slice(0, L.cvv);
+    el.cvv.value = cv;
+    el.cvv.maxLength = L.cvv;
+    el.pvCvv.textContent = cv.padEnd(L.cvv, '•');
+  }
+
+  // expiry auto-slash
+  el.exp.addEventListener('input', () => {
+    let d = digitsOf(el.exp.value).slice(0, 4);
+    if (d.length >= 3) d = d.slice(0, 2) + '/' + d.slice(2);
+    el.exp.value = d;
+  });
+
+  ['input', 'change'].forEach((ev) => {
+    [el.number, el.provider, el.bank, el.name, el.exp, el.cvv].forEach((n) => n.addEventListener(ev, render));
+  });
+  document.querySelectorAll('input[name="ctype"]').forEach((r) => r.addEventListener('change', render));
+
+  // flip to the back while the CVV is in focus
+  const stage = document.querySelector('.stage');
+  let flipTimer;
+  function flip(toBack) {
+    if (el.card.classList.contains('flipped') === toBack) return;
+    stage.classList.remove('flipping');
+    void stage.offsetWidth; // restart the lift animation
+    stage.classList.add('flipping');
+    el.card.classList.toggle('flipped', toBack);
+    clearTimeout(flipTimer);
+    flipTimer = setTimeout(() => stage.classList.remove('flipping'), 950);
+  }
+  el.cvv.addEventListener('focus', () => flip(true));
+  el.cvv.addEventListener('click', () => flip(true));
+  el.cvv.addEventListener('blur', () => flip(false));
+
+  // validation
+  function luhn(d) {
+    let sum = 0, alt = false;
+    for (let i = d.length - 1; i >= 0; i--) {
+      let n = +d[i];
+      if (alt) { n *= 2; if (n > 9) n -= 9; }
+      sum += n; alt = !alt;
+    }
+    return sum % 10 === 0;
+  }
+  function setError(fieldId, msg) {
+    const f = $(fieldId);
+    if (msg) { f.classList.add('invalid'); f.querySelector('.err').textContent = msg; }
+    else f.classList.remove('invalid');
+    return !msg;
+  }
+  function validate() {
+    const provider = currentProvider();
+    const L = layout(provider);
+    const d = digitsOf(el.number.value);
+    let ok = true;
+
+    ok = setError('f-number',
+      d.length !== L.max ? `Enter all ${L.max} digits of your card number.`
+      : !luhn(d) ? 'This card number isn’t valid. Check for a typing error.' : '') && ok;
+
+    ok = setError('f-provider', provider ? '' : 'Choose a provider, or enter a card number we can detect.') && ok;
+    ok = setError('f-bank', el.bank.value ? '' : 'Choose your bank.') && ok;
+    ok = setError('f-name', el.name.value.trim() ? '' : 'Enter the name on your card.') && ok;
+
+    let expMsg = '';
+    const m = /^(\d{2})\/(\d{2})$/.exec(el.exp.value);
+    if (!m) expMsg = 'Use the format MM/YY.';
+    else {
+      const mm = +m[1], yy = 2000 + +m[2];
+      const now = new Date();
+      if (mm < 1 || mm > 12) expMsg = 'Month must be between 01 and 12.';
+      else if (yy < now.getFullYear() || (yy === now.getFullYear() && mm < now.getMonth() + 1)) expMsg = 'This card has expired.';
+    }
+    ok = setError('f-exp', expMsg) && ok;
+
+    ok = setError('f-cvv', digitsOf(el.cvv.value).length === L.cvv ? '' : `Enter the ${L.cvv} digit CVV.`) && ok;
+    return ok;
+  }
+
+  el.form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    el.status.className = 'status';
+    if (validate()) {
+      el.status.textContent = 'Payment details saved.';
+      el.status.classList.add('ok');
+    } else {
+      el.status.textContent = 'Fix the highlighted fields and try again.';
+      const first = el.form.querySelector('.invalid input, .invalid select');
+      if (first) first.focus();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

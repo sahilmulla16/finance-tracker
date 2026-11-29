@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   Alert,
+  Animated,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -33,7 +34,13 @@ import {
 } from "@/utils/format";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
 import { suggestCategory } from "@/utils/categorySuggestions";
-import { BankLogo, CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import {
+  BankLogo,
+  BottomSheetModal,
+  CategoryVisual,
+  DeleteConfirmationModal,
+  useBottomSheetAnimation,
+} from "@/components/ui";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import { normalizeMerchant } from "@/utils/merchantNormalization";
 import { haptics } from "@/utils/haptics";
@@ -55,8 +62,20 @@ function CategoryPicker({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const {
+    mounted,
+    isClosing,
+    backdropAnim,
+    slideAnim,
+    handleDismiss,
+    handleLayout,
+  } = useBottomSheetAnimation({
+    visible,
+    onClose,
+    initialHeight: 450,
+  });
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const filteredCategories = categories.filter((cat) => {
     if (!transactionType || transactionType === "TRANSFER") return true;
@@ -65,14 +84,29 @@ function CategoryPicker({
   });
 
   return (
-    <View style={styles.pickerOverlay}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View
+    <View
+      style={styles.pickerOverlay}
+      pointerEvents={isClosing ? "none" : "auto"}
+    >
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            backgroundColor: "rgba(0,0,0,0.6)",
+            opacity: backdropAnim,
+          },
+        ]}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleDismiss} />
+      </Animated.View>
+      <Animated.View
+        onLayout={handleLayout}
         style={[
           styles.pickerSheet,
           {
             backgroundColor: colors.canvas,
             paddingBottom: Math.max(insets.bottom, 20),
+            transform: [{ translateY: slideAnim }],
           },
         ]}
       >
@@ -92,7 +126,7 @@ function CategoryPicker({
           <Pressable
             onPress={() => {
               onSelect(null);
-              onClose();
+              handleDismiss();
             }}
             style={[
               styles.pickerItem,
@@ -124,7 +158,7 @@ function CategoryPicker({
 
           {filteredCategories.length === 0 ? (
             <Text style={[styles.pickerEmpty, { color: colors.fgMuted }]}>
-              No categories yet.{"\n"}Create one in Profile → Categories
+              No categories yet. Create one in Profile → Categories
             </Text>
           ) : (
             filteredCategories.map((cat) => (
@@ -132,7 +166,7 @@ function CategoryPicker({
                 key={cat.id}
                 onPress={() => {
                   onSelect(cat);
-                  onClose();
+                  handleDismiss();
                 }}
                 style={[
                   styles.pickerItem,
@@ -160,14 +194,14 @@ function CategoryPicker({
           )}
         </ScrollView>
         <Pressable
-          onPress={onClose}
+          onPress={handleDismiss}
           style={[styles.pickerClose, { backgroundColor: colors.surface }]}
         >
           <Text style={[styles.pickerCloseText, { color: colors.fgMuted }]}>
             Cancel
           </Text>
         </Pressable>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -191,20 +225,47 @@ function AccountPicker({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const {
+    mounted,
+    isClosing,
+    backdropAnim,
+    slideAnim,
+    handleDismiss,
+    handleLayout,
+  } = useBottomSheetAnimation({
+    visible,
+    onClose,
+    initialHeight: 450,
+  });
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const activeAccounts = accounts.filter((a) => a.isActive !== false);
 
   return (
-    <View style={styles.pickerOverlay}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View
+    <View
+      style={styles.pickerOverlay}
+      pointerEvents={isClosing ? "none" : "auto"}
+    >
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            backgroundColor: "rgba(0,0,0,0.6)",
+            opacity: backdropAnim,
+          },
+        ]}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleDismiss} />
+      </Animated.View>
+      <Animated.View
+        onLayout={handleLayout}
         style={[
           styles.pickerSheet,
           {
             backgroundColor: colors.canvas,
             paddingBottom: Math.max(insets.bottom, 20),
+            transform: [{ translateY: slideAnim }],
           },
         ]}
       >
@@ -222,7 +283,7 @@ function AccountPicker({
         >
           {activeAccounts.length === 0 ? (
             <Text style={[styles.pickerEmpty, { color: colors.fgMuted }]}>
-              No accounts yet.{"\n"}Create one in Profile → Accounts
+              No accounts yet. Create one in Profile → Accounts
             </Text>
           ) : (
             activeAccounts.map((acc) => {
@@ -234,7 +295,7 @@ function AccountPicker({
                   key={acc.id}
                   onPress={() => {
                     onSelect(acc);
-                    onClose();
+                    handleDismiss();
                   }}
                   style={[
                     styles.pickerItem,
@@ -273,14 +334,14 @@ function AccountPicker({
           )}
         </ScrollView>
         <Pressable
-          onPress={onClose}
+          onPress={handleDismiss}
           style={[styles.pickerClose, { backgroundColor: colors.surface }]}
         >
           <Text style={[styles.pickerCloseText, { color: colors.fgMuted }]}>
             Cancel
           </Text>
         </Pressable>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -288,15 +349,28 @@ function AccountPicker({
 export interface QuickAddModalProps {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   initialType?: "EXPENSE" | "INCOME" | "TRANSFER";
   editingTransaction?: Transaction | null;
+  onSaveDraft?: (draftData: {
+    type: "EXPENSE" | "INCOME" | "TRANSFER";
+    amount: number;
+    description: string;
+    category?: string;
+    categoryId?: string;
+    accountId?: string;
+    date: string;
+    time: string;
+  }) => void;
 }
 
 export function QuickAddModal({
   visible,
   onClose,
+  onDismiss,
   initialType = "EXPENSE",
   editingTransaction,
+  onSaveDraft,
 }: QuickAddModalProps) {
   const {
     categories,
@@ -311,10 +385,45 @@ export function QuickAddModal({
     bulkCategorizeTransactions,
     countEligibleTransactions,
     queueMerchantMemory,
+    celebrateTransaction,
+    armCelebration,
+    disarmCelebration,
   } = useFinance();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const amountInputRef = useRef<TextInput>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
+  const pendingCelebrationRef = useRef<{
+    amount: number;
+    category?: string;
+    description?: string;
+    type: "EXPENSE" | "INCOME";
+  } | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleModalDismiss = useCallback(() => {
+    if (pendingCelebrationRef.current) {
+      const details = pendingCelebrationRef.current;
+      pendingCelebrationRef.current = null;
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current);
+      }
+      dismissTimerRef.current = setTimeout(() => {
+        celebrateTransaction(details);
+      }, 200);
+    }
+    onDismiss?.();
+  }, [celebrateTransaction, onDismiss]);
 
   const [type, setType] = useState<"EXPENSE" | "INCOME" | "TRANSFER">(
     initialType,
@@ -434,192 +543,297 @@ export function QuickAddModal({
   };
 
   const save = async () => {
+    if (isSavingRef.current) return;
     const parsed = Number(amount.replace(/,/g, ""));
     if (!parsed || parsed <= 0) return;
 
-    const now = new Date();
-    const date = selectedDate || getLocalDateString(now);
-    // Automatically capture relevant time of logging, or preserve existing time if editing
-    const time = editingTransaction?.time
-      ? formatTime(editingTransaction.time)
-      : getLocalTimeString(now);
+    isSavingRef.current = true;
+    setIsSaving(true);
 
-    let createdAt = now.toISOString();
     try {
-      const time24 = convertTo24Hour(time);
-      const [h, m] = time24.split(":").map(Number);
-      const parts = date.split("-").map(Number);
-      if (parts.length === 3) {
-        const [year, month, day] = parts;
-        const d = new Date(
-          year,
-          month - 1,
-          day,
-          h || 0,
-          m || 0,
-          now.getSeconds(),
-          now.getMilliseconds(),
-        );
-        createdAt = d.toISOString();
+      const now = new Date();
+      const date = selectedDate || getLocalDateString(now);
+      // Automatically capture relevant time of logging, or preserve existing time if editing
+      const time = editingTransaction?.time
+        ? formatTime(editingTransaction.time)
+        : getLocalTimeString(now);
+
+      let createdAt = now.toISOString();
+      try {
+        const time24 = convertTo24Hour(time);
+        const [h, m] = time24.split(":").map(Number);
+        const parts = date.split("-").map(Number);
+        if (parts.length === 3) {
+          const [year, month, day] = parts;
+          const d = new Date(
+            year,
+            month - 1,
+            day,
+            h || 0,
+            m || 0,
+            now.getSeconds(),
+            now.getMilliseconds(),
+          );
+          createdAt = d.toISOString();
+        }
+      } catch {
+        createdAt = now.toISOString();
       }
-    } catch {
-      createdAt = now.toISOString();
-    }
 
-    const finalCategory = selectedCategory;
-    const finalAccount = selectedAccount || accounts[0];
+      const finalCategory = selectedCategory;
+      const finalAccount = selectedAccount || accounts[0];
 
-    if (editingTransaction) {
-      const toAccount =
-        selectedToAccount ||
-        accounts.find((a) => a.id !== finalAccount?.id) ||
-        accounts[0];
+      if (onSaveDraft) {
+        onSaveDraft({
+          type,
+          amount: parsed,
+          description:
+            description.trim() ||
+            (type === "EXPENSE"
+              ? finalCategory?.name || "Expense"
+              : type === "INCOME"
+                ? finalCategory?.name || "Income"
+                : "Transfer"),
+          category: finalCategory?.name,
+          categoryId: finalCategory?.id,
+          accountId: finalAccount?.id,
+          date,
+          time,
+        });
+        void haptics.low();
+        onClose();
+        return;
+      }
 
-      await updateTransaction({
-        ...editingTransaction,
-        type,
-        amount: parsed,
-        description:
-          description.trim() ||
-          (type === "EXPENSE"
-            ? finalCategory
-              ? finalCategory.name
-              : "Expense"
-            : type === "INCOME"
+      if (editingTransaction) {
+        const toAccount =
+          selectedToAccount ||
+          accounts.find((a) => a.id !== finalAccount?.id) ||
+          accounts[0];
+
+        await updateTransaction({
+          ...editingTransaction,
+          type,
+          amount: parsed,
+          description:
+            description.trim() ||
+            (type === "EXPENSE"
               ? finalCategory
                 ? finalCategory.name
-                : "Income"
-              : "Transfer"),
-        category:
-          type === "EXPENSE"
-            ? finalCategory
-              ? finalCategory.name
-              : undefined
-            : type === "INCOME"
+                : "Expense"
+              : type === "INCOME"
+                ? finalCategory
+                  ? finalCategory.name
+                  : "Income"
+                : "Transfer"),
+          category:
+            type === "EXPENSE"
               ? finalCategory
                 ? finalCategory.name
                 : undefined
-              : undefined,
-        categoryId:
-          type === "TRANSFER"
-            ? undefined
-            : finalCategory
-              ? finalCategory.id
-              : undefined,
-        accountId: finalAccount?.id,
-        fromAccountId: type === "TRANSFER" ? finalAccount?.id : undefined,
-        toAccountId: type === "TRANSFER" ? toAccount?.id : undefined,
-        date,
-        time,
-        createdAt,
-      });
-      void haptics.low();
-    } else if (type === "EXPENSE") {
-      await addTransaction({
-        type: "EXPENSE",
-        amount: parsed,
-        description:
-          description.trim() ||
-          (finalCategory ? finalCategory.name : "Expense"),
-        category: finalCategory ? finalCategory.name : undefined,
-        categoryId: finalCategory ? finalCategory.id : undefined,
-        accountId: finalAccount?.id,
-        date,
-        time,
-        createdAt,
-      });
-      void haptics.low();
-    } else if (type === "INCOME") {
-      await addTransaction({
-        type: "INCOME",
-        amount: parsed,
-        description:
-          description.trim() || (finalCategory ? finalCategory.name : "Income"),
-        category: finalCategory ? finalCategory.name : undefined,
-        categoryId: finalCategory ? finalCategory.id : undefined,
-        accountId: finalAccount?.id,
-        date,
-        time,
-        createdAt,
-      });
-      void haptics.low();
-    } else {
-      const fromAccount = finalAccount;
-      const toAccount =
-        selectedToAccount ||
-        accounts.find((a) => a.id !== fromAccount?.id) ||
-        accounts[0];
-      await addTransaction({
-        type: "TRANSFER",
-        amount: parsed,
-        description: description.trim() || "Transfer",
-        accountId: fromAccount?.id,
-        fromAccountId: fromAccount?.id,
-        toAccountId: toAccount?.id,
-        date,
-        time,
-        createdAt,
-      });
-      void haptics.low();
-    }
+              : type === "INCOME"
+                ? finalCategory
+                  ? finalCategory.name
+                  : undefined
+                : undefined,
+          categoryId:
+            type === "TRANSFER"
+              ? undefined
+              : finalCategory
+                ? finalCategory.id
+                : undefined,
+          accountId: finalAccount?.id,
+          fromAccountId: type === "TRANSFER" ? finalAccount?.id : undefined,
+          toAccountId: type === "TRANSFER" ? toAccount?.id : undefined,
+          date,
+          time,
+          createdAt,
+        });
+        void haptics.low();
+      } else if (type === "EXPENSE") {
+        armCelebration();
+        await addTransaction({
+          type: "EXPENSE",
+          amount: parsed,
+          description:
+            description.trim() ||
+            (finalCategory ? finalCategory.name : "Expense"),
+          category: finalCategory ? finalCategory.name : undefined,
+          categoryId: finalCategory ? finalCategory.id : undefined,
+          accountId: finalAccount?.id,
+          date,
+          time,
+          createdAt,
+          skipCelebration: true,
+        });
+        pendingCelebrationRef.current = {
+          amount: parsed,
+          category: finalCategory ? finalCategory.name : undefined,
+          description: description.trim() || undefined,
+          type: "EXPENSE",
+        };
+        void haptics.low();
+      } else if (type === "INCOME") {
+        armCelebration();
+        await addTransaction({
+          type: "INCOME",
+          amount: parsed,
+          description:
+            description.trim() || (finalCategory ? finalCategory.name : "Income"),
+          category: finalCategory ? finalCategory.name : undefined,
+          categoryId: finalCategory ? finalCategory.id : undefined,
+          accountId: finalAccount?.id,
+          date,
+          time,
+          createdAt,
+          skipCelebration: true,
+        });
+        pendingCelebrationRef.current = {
+          amount: parsed,
+          category: finalCategory ? finalCategory.name : undefined,
+          description: description.trim() || undefined,
+          type: "INCOME",
+        };
+        void haptics.low();
+      } else {
+        const fromAccount = finalAccount;
+        const toAccount =
+          selectedToAccount ||
+          accounts.find((a) => a.id !== fromAccount?.id) ||
+          accounts[0];
+        await addTransaction({
+          type: "TRANSFER",
+          amount: parsed,
+          description: description.trim() || "Transfer",
+          accountId: fromAccount?.id,
+          fromAccountId: fromAccount?.id,
+          toAccountId: toAccount?.id,
+          date,
+          time,
+          createdAt,
+        });
+        void haptics.low();
+      }
 
-    // Check Merchant Memory for expenses with an assigned category
-    if (type === "EXPENSE" && finalCategory) {
-      const merchantRaw = description.trim();
-      const norm = normalizeMerchant(merchantRaw);
-      if (!norm.isAmbiguous && norm.normalizedKey) {
-        const existingRule = getMerchantRule(merchantRaw);
-        if (!existingRule) {
-          const eligible = countEligibleTransactions(
-            merchantRaw,
-            editingTransaction?.id,
-          );
-          queueMerchantMemory({
-            merchant: norm.displayName || merchantRaw,
-            category: finalCategory,
-            count: eligible.uncategorizedCount,
-            alreadyCategorizedCount: eligible.alreadyCategorizedCount,
-          });
+      // Check Merchant Memory for expenses with an assigned category
+      if (type === "EXPENSE" && finalCategory) {
+        const merchantRaw = description.trim();
+        const norm = normalizeMerchant(merchantRaw);
+        if (!norm.isAmbiguous && norm.normalizedKey) {
+          const existingRule = getMerchantRule(merchantRaw);
+          if (!existingRule) {
+            const eligible = countEligibleTransactions(
+              merchantRaw,
+              editingTransaction?.id,
+            );
+            queueMerchantMemory({
+              merchant: norm.displayName || merchantRaw,
+              category: finalCategory,
+              count: eligible.uncategorizedCount,
+              alreadyCategorizedCount: eligible.alreadyCategorizedCount,
+            });
+          }
         }
       }
-    }
 
-    setAmount("");
-    setDescription("");
-    setSelectedCategory(null);
-    setSuggestedCategory(null);
-    setCategoryManuallySelected(false);
-    setSelectedToAccount(null);
-    setType("EXPENSE");
-    onClose();
+      setAmount("");
+      setDescription("");
+      setSelectedCategory(null);
+      setSuggestedCategory(null);
+      setCategoryManuallySelected(false);
+      setSelectedToAccount(null);
+      setType("EXPENSE");
+      onClose();
+    } catch (err) {
+      console.error("Failed to save transaction", err);
+      pendingCelebrationRef.current = null;
+      disarmCelebration();
+    } finally {
+      isSavingRef.current = false;
+      setIsSaving(false);
+    }
   };
 
   const showSaveButton = amount.trim() && Number(amount.replace(/,/g, "")) > 0;
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      animationType="slide"
-      transparent
+      onClose={onClose}
+      onDismiss={handleModalDismiss}
+      avoidKeyboard
+      backdropColor="rgba(0, 0, 0, 0.45)"
+      sheetStyle={[
+        styles.sheet,
+        {
+          backgroundColor: colors.canvas,
+          paddingBottom: Math.max(insets.bottom, 18),
+        },
+      ]}
       onShow={() => {
         amountInputRef.current?.focus();
       }}
-      onRequestClose={onClose}
+      overlays={
+        <>
+          <CategoryPicker
+            visible={categoryPickerVisible}
+            categories={categories}
+            selected={selectedCategory}
+            onSelect={handleCategorySelect}
+            onClose={() => setCategoryPickerVisible(false)}
+            transactionType={type}
+          />
+
+          <AccountPicker
+            visible={accountPickerVisible}
+            accounts={accounts}
+            selected={selectedAccount}
+            onSelect={setSelectedAccount}
+            onClose={() => setAccountPickerVisible(false)}
+            currency={settings.currency}
+            getAccountBalance={getAccountBalance}
+          />
+
+          <AccountPicker
+            visible={toAccountPickerVisible}
+            accounts={accounts.filter((a) => a.id !== selectedAccount?.id)}
+            selected={selectedToAccount}
+            onSelect={setSelectedToAccount}
+            onClose={() => setToAccountPickerVisible(false)}
+            currency={settings.currency}
+            getAccountBalance={getAccountBalance}
+          />
+
+          <DateTimePickerModal
+            visible={datePickerVisible}
+            currentDate={selectedDate}
+            onConfirm={(newDate) => {
+              setSelectedDate(newDate);
+            }}
+            onClose={() => setDatePickerVisible(false)}
+          />
+
+          <DeleteConfirmationModal
+            visible={deleteConfirmVisible}
+            title="Delete Transaction"
+            message={
+              editingTransaction
+                ? `Are you sure you want to delete "${editingTransaction.description}" (${money(editingTransaction.amount, settings.currency)})?`
+                : "Are you sure you want to delete this transaction?"
+            }
+            confirmText="Delete"
+            onConfirm={async () => {
+              if (editingTransaction) {
+                await deleteTransaction(editingTransaction.id);
+                setDeleteConfirmVisible(false);
+                onClose();
+              }
+            }}
+            onCancel={() => setDeleteConfirmVisible(false)}
+          />
+        </>
+      }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.sheetBackdrop}
-      >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.canvas,
-              paddingBottom: Math.max(insets.bottom, 18),
-            },
-          ]}
-        >
           <View style={[styles.handle, { backgroundColor: colors.fgSubtle }]} />
           <View style={styles.sheetHeader}>
             <Text style={[styles.sheetTitle, { color: colors.fg }]}>
@@ -863,16 +1077,27 @@ export function QuickAddModal({
               <View style={styles.actionButtonsContainer}>
                 <Pressable
                   onPress={() => void save()}
-                  style={[styles.saveBtn, { backgroundColor: colors.primary }]}
+                  disabled={isSaving}
+                  style={[
+                    styles.saveBtn,
+                    { backgroundColor: colors.primary },
+                    isSaving && { opacity: 0.6 },
+                  ]}
                 >
                   <Text
                     style={[styles.saveBtnText, { color: colors.onPrimary }]}
                   >
-                    {editingTransaction ? "Save Changes" : "Save Transaction"}
+                    {editingTransaction
+                      ? "Save Changes"
+                      : type === "INCOME"
+                        ? "Save Income"
+                        : type === "TRANSFER"
+                          ? "Save Transfer"
+                          : "Save Expense"}
                   </Text>
                 </Pressable>
 
-                {editingTransaction && (
+                {editingTransaction && !onSaveDraft && (
                   <Pressable
                     onPress={handleDeleteTransaction}
                     style={[
@@ -894,67 +1119,7 @@ export function QuickAddModal({
               </View>
             )}
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-
-      <CategoryPicker
-        visible={categoryPickerVisible}
-        categories={categories}
-        selected={selectedCategory}
-        onSelect={handleCategorySelect}
-        onClose={() => setCategoryPickerVisible(false)}
-        transactionType={type}
-      />
-
-      <AccountPicker
-        visible={accountPickerVisible}
-        accounts={accounts}
-        selected={selectedAccount}
-        onSelect={setSelectedAccount}
-        onClose={() => setAccountPickerVisible(false)}
-        currency={settings.currency}
-        getAccountBalance={getAccountBalance}
-      />
-
-      <AccountPicker
-        visible={toAccountPickerVisible}
-        accounts={accounts.filter((a) => a.id !== selectedAccount?.id)}
-        selected={selectedToAccount}
-        onSelect={setSelectedToAccount}
-        onClose={() => setToAccountPickerVisible(false)}
-        currency={settings.currency}
-        getAccountBalance={getAccountBalance}
-      />
-
-      <DateTimePickerModal
-        visible={datePickerVisible}
-        currentDate={selectedDate}
-        onConfirm={(newDate) => {
-          setSelectedDate(newDate);
-        }}
-        onClose={() => setDatePickerVisible(false)}
-      />
-
-      {/* Matching Design Delete Confirmation Modal */}
-      <DeleteConfirmationModal
-        visible={deleteConfirmVisible}
-        title="Delete Transaction"
-        message={
-          editingTransaction
-            ? `Are you sure you want to delete "${editingTransaction.description}" (${money(editingTransaction.amount, settings.currency)})?`
-            : "Are you sure you want to delete this transaction?"
-        }
-        confirmText="Delete"
-        onConfirm={async () => {
-          if (editingTransaction) {
-            await deleteTransaction(editingTransaction.id);
-            setDeleteConfirmVisible(false);
-            onClose();
-          }
-        }}
-        onCancel={() => setDeleteConfirmVisible(false)}
-      />
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
@@ -1079,7 +1244,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.6)",
     zIndex: 999,
     elevation: 20,
   },

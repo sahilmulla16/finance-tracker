@@ -1,14 +1,16 @@
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import {
+  AccessibilityInfo,
   Dimensions,
+  FlatList,
+  InteractionManager,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, G } from "react-native-svg";
 
@@ -18,9 +20,16 @@ import { fontSize, fontWeight, radius, spacing } from "@/constants/tokens";
 import { money, formatTime, getLocalDateString } from "@/utils/format";
 import { haptics } from "@/utils/haptics";
 import { CategoryVisual } from "@/components/ui/CategoryVisual";
+import { MerchantLogo } from "@/components/ui/MerchantLogo";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { SpendingChart } from "@/components/SpendingChart";
+import { ExpandableTransactionGroupHeader } from "@/components/spending/ExpandableTransactionGroup";
+import { SpendingSectionSkeleton } from "@/components/skeletons/SpendingSectionSkeleton";
+import {
+  groupSpendingTransactions,
+  type TransactionGroup,
+} from "@/utils/spendingGrouping";
 import {
   calculateSpendingAnalytics,
   getPreviousPeriodAnchor,
@@ -45,12 +54,28 @@ export default function SpendingScreen() {
   const { transactions, accounts, settings } = useFinance();
 
   const todayStr = useMemo(() => getLocalDateString(new Date()), []);
-  const [period, setPeriod] = useState<SpendingPeriod>("DAILY");
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const params = useLocalSearchParams<{
+    highlightId?: string;
+    period?: SpendingPeriod;
+    date?: string;
+  }>();
+  const [period, setPeriod] = useState<SpendingPeriod>(params.period || "DAILY");
+  const [visualPeriod, setVisualPeriod] = useState<SpendingPeriod>(params.period || "DAILY");
+  const [selectedDate, setSelectedDate] = useState<string>(params.date || todayStr);
   const [selectedBucketIndex, setSelectedBucketIndex] = useState<number | null>(null);
   const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const [isSwitchingPeriod, setIsSwitchingPeriod] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [highlightedTxId, setHighlightedTxId] = useState<string | null>(params.highlightId || null);
+  const periodSeqRef = useRef(0);
+  const flatListRef = useRef<FlatList<any>>(null);
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
+  }, []);
 
   // Compute multi-period spending analytics
   const summary = useMemo(() => {
@@ -63,12 +88,26 @@ export default function SpendingScreen() {
     });
   }, [transactions, accounts, selectedDate, period, todayStr]);
 
-  // Handle switching periods
+  // Handle switching periods without blocking the JS thread on large histories
   const handlePeriodChange = useCallback((newPeriod: SpendingPeriod) => {
+    if (newPeriod === visualPeriod) return;
     void haptics.selection();
-    setPeriod(newPeriod);
+    const seq = ++periodSeqRef.current;
+    setVisualPeriod(newPeriod);
     setSelectedBucketIndex(null);
-  }, []);
+
+    // Show skeleton only if transition takes >100ms
+    const skelTimer = setTimeout(() => {
+      if (seq === periodSeqRef.current) setIsSwitchingPeriod(true);
+    }, 100);
+
+    InteractionManager.runAfterInteractions(() => {
+      clearTimeout(skelTimer);
+      if (seq !== periodSeqRef.current) return;
+      setPeriod(newPeriod);
+      setIsSwitchingPeriod(false);
+    });
+  }, [visualPeriod]);
 
   // Navigation handlers
   const handlePrevPeriod = useCallback(() => {
@@ -153,6 +192,84 @@ export default function SpendingScreen() {
           : `0 ${summary.prevPeriodLabel}`,
     };
   }, [selectedBucketIndex, selectedBucket, summary, period, selectedDate, accounts]);
+
+  // Group transactions efficiently for Weekly / Monthly / Yearly (single O(N) pass)
+  const groupedResult = useMemo(() => {
+    return groupSpendingTransactions(activeDisplay.transactions, period, todayStr);
+  }, [activeDisplay.transactions, period, todayStr]);
+
+  // Sync default expanded group on period/date change or deep-link highlightId
+  useEffect(() => {
+    if (highlightedTxId && groupedResult.groups.length > 0) {
+      const targetGroup = groupedResult.groups.find((g) =>
+        g.transactionIds.includes(highlightedTxId),
+      );
+      if (targetGroup) {
+        setExpandedGroupId(targetGroup.id);
+        return;
+      }
+    }
+    setExpandedGroupId(groupedResult.defaultExpandedGroupId);
+  }, [period, selectedDate, groupedResult, highlightedTxId]);
+
+  const handleToggleGroup = useCallback((groupId: string) => {
+    setExpandedGroupId((prev) => (prev === groupId ? null : groupId));
+  }, []);
+
+  type SpendingListItem =
+    | { kind: "group_header"; key: string; group: TransactionGroup }
+    | { kind: "tx_row"; key: string; tx: Transaction; isLastInGroup: boolean; isGrouped: boolean };
+
+  const flatListData = useMemo<SpendingListItem[]>(() => {
+    if (isSwitchingPeriod || activeDisplay.transactions.length === 0) return [];
+    if (period === "DAILY") {
+      return activeDisplay.transactions.map((tx, idx) => ({
+        kind: "tx_row",
+        key: `tx-${tx.id || idx}`,
+        tx,
+        isLastInGroup: idx === activeDisplay.transactions.length - 1,
+        isGrouped: false,
+      }));
+    }
+
+    const rows: SpendingListItem[] = [];
+    for (const group of groupedResult.groups) {
+      rows.push({ kind: "group_header", key: `grp-${group.id}`, group });
+      if (group.id === expandedGroupId) {
+        for (let i = 0; i < group.transactions.length; i++) {
+          const tx = group.transactions[i];
+          rows.push({
+            kind: "tx_row",
+            key: `tx-${tx.id || `${group.id}-${i}`}`,
+            tx,
+            isLastInGroup: i === group.transactions.length - 1,
+            isGrouped: true,
+          });
+        }
+      }
+    }
+    return rows;
+  }, [isSwitchingPeriod, activeDisplay.transactions, period, groupedResult.groups, expandedGroupId]);
+
+  // Scroll to highlighted deep-linked transaction once its group rows are mounted
+  useEffect(() => {
+    if (!highlightedTxId || flatListData.length === 0) return;
+    const targetIdx = flatListData.findIndex(
+      (item) => item.kind === "tx_row" && item.tx.id === highlightedTxId,
+    );
+    if (targetIdx >= 0) {
+      const timer = setTimeout(() => {
+        try {
+          flatListRef.current?.scrollToIndex({ index: targetIdx, animated: true, viewPosition: 0.4 });
+        } catch {}
+      }, 150);
+      const clearTimer = setTimeout(() => setHighlightedTxId(null), 2600);
+      return () => {
+        clearTimeout(timer);
+        clearTimeout(clearTimer);
+      };
+    }
+  }, [highlightedTxId, flatListData]);
 
   // Donut chart parameters for payment methods
   const donutData = useMemo(() => {
@@ -239,36 +356,45 @@ export default function SpendingScreen() {
         )}
       </View>
 
-      <ScrollView
+      <FlatList
+        ref={flatListRef}
+        data={flatListData}
+        keyExtractor={(item) => item.key}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={5}
+        removeClippedSubviews={true}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: Math.max(insets.bottom, 24) + 40 },
         ]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ─── Period Selector (Daily | Weekly | Monthly | Yearly) ──── */}
-        <View
-          style={[
-            styles.periodSelectorWrapper,
-            { backgroundColor: colors.surfaceRecessed, borderColor: colors.border },
-          ]}
-        >
-          {PERIOD_OPTIONS.map((opt) => {
-            const isActive = period === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                accessibilityRole="button"
-                accessibilityLabel={`${opt.label} view`}
-                onPress={() => handlePeriodChange(opt.key)}
-                style={[
-                  styles.periodOption,
-                  isActive && {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    borderWidth: 1,
-                  },
-                ]}
+        onScrollToIndexFailed={() => {}}
+        ListHeaderComponent={
+          <>
+            {/* ─── Period Selector (Daily | Weekly | Monthly | Yearly) ──── */}
+            <View
+              style={[
+                styles.periodSelectorWrapper,
+                { backgroundColor: colors.surfaceRecessed, borderColor: colors.border },
+              ]}
+            >
+              {PERIOD_OPTIONS.map((opt) => {
+                const isActive = visualPeriod === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${opt.label} view`}
+                    onPress={() => handlePeriodChange(opt.key)}
+                    style={[
+                      styles.periodOption,
+                      isActive && {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        borderWidth: 1,
+                      },
+                    ]}
               >
                 <Text
                   style={[
@@ -757,7 +883,7 @@ export default function SpendingScreen() {
             <View style={styles.paymentMethodContainer}>
               {/* Donut Chart */}
               <View style={styles.donutWrapper}>
-                <Svg width={100} height={100} viewBox="0 0 100 100">
+                <Svg width={88} height={88} viewBox="0 0 100 100">
                   <G rotation="-90" origin="50, 50">
                     <Circle
                       cx="50"
@@ -801,6 +927,7 @@ export default function SpendingScreen() {
                       <Text
                         style={[styles.methodName, { color: colors.fg }]}
                         numberOfLines={1}
+                        ellipsizeMode="tail"
                       >
                         {m.method}
                       </Text>
@@ -915,96 +1042,138 @@ export default function SpendingScreen() {
           )}
         </View>
 
-        {/* ─── Section F: Verified Period Transactions List ───────── */}
-        <View
+        {/* ─── Section F: Verified Period Transactions Header ───────── */}
+        {isSwitchingPeriod ? (
+          <SpendingSectionSkeleton reducedMotion={reducedMotion} />
+        ) : (
+          <View
+            style={[
+              styles.cardBlock,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                ...(flatListData.length > 0
+                  ? {
+                      borderBottomLeftRadius: 0,
+                      borderBottomRightRadius: 0,
+                      borderBottomWidth: 1,
+                      marginBottom: 0,
+                    }
+                  : {}),
+              },
+            ]}
+          >
+            <View style={[styles.cardBlockHeader, { marginBottom: activeDisplay.transactions.length === 0 ? spacing[3] : 0 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={[styles.sectionHeading, { color: colors.fg }]}>
+                  Transactions
+                </Text>
+                {activeDisplay.isBucketSelected && (
+                  <Text style={{ fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium }}>
+                    • {activeDisplay.bucketLabel}
+                  </Text>
+                )}
+              </View>
+              <View
+                style={[
+                  styles.badgePill,
+                  { backgroundColor: colors.surfaceElevated },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: colors.fgMuted }]}>
+                  {activeDisplay.transactions.length}
+                </Text>
+              </View>
+            </View>
+
+            {activeDisplay.transactions.length === 0 && (
+              <View style={styles.emptyCardContent}>
+                <Feather
+                  name="inbox"
+                  size={28}
+                  color={colors.fgSubtle}
+                  style={{ marginBottom: 6 }}
+                />
+                <Text style={[styles.emptyCardText, { color: colors.fgMuted }]}>
+                  {activeDisplay.isBucketSelected
+                    ? `No transactions in ${activeDisplay.bucketLabel}`
+                    : "No transactions recorded for this period"}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+      </>
+    }
+    renderItem={({ item, index }) => {
+      const isVeryLastItem = index === flatListData.length - 1;
+
+      if (item.kind === "group_header") {
+        const showBottomCorners = isVeryLastItem && item.group.id !== expandedGroupId;
+        return (
+          <ExpandableTransactionGroupHeader
+            group={item.group}
+            isExpanded={item.group.id === expandedGroupId}
+            isLastItem={showBottomCorners}
+            currency={settings.currency}
+            reducedMotion={reducedMotion}
+            onToggle={handleToggleGroup}
+          />
+        );
+      }
+
+      const tx = item.tx;
+      const isHighlighted = tx.id === highlightedTxId;
+      return (
+        <Pressable
+          onPress={() => {
+            void haptics.selection();
+            setEditingTransaction(tx);
+          }}
           style={[
-            styles.cardBlock,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            styles.txRow,
+            {
+              backgroundColor: isHighlighted ? `${colors.primary}18` : colors.surface,
+              paddingHorizontal: spacing[4],
+              paddingLeft: item.isGrouped ? spacing[5] : spacing[4],
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderColor: colors.border,
+              marginBottom: isVeryLastItem ? spacing[4] : 0,
+              borderBottomLeftRadius: isVeryLastItem ? radius.xl : 0,
+              borderBottomRightRadius: isVeryLastItem ? radius.xl : 0,
+              borderBottomWidth: 1,
+              borderBottomColor: isVeryLastItem ? colors.border : colors.border,
+            },
           ]}
         >
-          <View style={styles.cardBlockHeader}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Text style={[styles.sectionHeading, { color: colors.fg }]}>
-                Transactions
-              </Text>
-              {activeDisplay.isBucketSelected && (
-                <Text style={{ fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium }}>
-                  • {activeDisplay.bucketLabel}
-                </Text>
-              )}
-            </View>
-            <View
-              style={[
-                styles.badgePill,
-                { backgroundColor: colors.surfaceElevated },
-              ]}
+          <MerchantLogo
+            merchant={tx.counterparty}
+            description={tx.description}
+            category={tx.category}
+            size="medium"
+            style={{ marginRight: spacing[3] }}
+          />
+
+          <View style={styles.txInfo}>
+            <Text
+              style={[styles.txDescription, { color: colors.fg }]}
+              numberOfLines={1}
             >
-              <Text style={[styles.badgeText, { color: colors.fgMuted }]}>
-                {activeDisplay.transactions.length}
-              </Text>
-            </View>
+              {tx.description || tx.category || "Expense"}
+            </Text>
+            <Text style={[styles.txTime, { color: colors.fgMuted }]}>
+              {tx.date} {tx.time ? `• ${formatTime(tx.time)}` : ""} • {tx.category || "General"}
+            </Text>
           </View>
 
-          {activeDisplay.transactions.length > 0 ? (
-            <View style={styles.txList}>
-              {activeDisplay.transactions.map((tx, idx) => (
-                <Pressable
-                  key={tx.id || idx}
-                  onPress={() => {
-                    void haptics.selection();
-                    setEditingTransaction(tx);
-                  }}
-                  style={[
-                    styles.txRow,
-                    idx < activeDisplay.transactions.length - 1 && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: colors.border,
-                    },
-                  ]}
-                >
-                  <CategoryVisual
-                    categoryName={tx.category}
-                    size="medium"
-                    style={{ marginRight: spacing[3] }}
-                  />
-
-                  <View style={styles.txInfo}>
-                    <Text
-                      style={[styles.txDescription, { color: colors.fg }]}
-                      numberOfLines={1}
-                    >
-                      {tx.description || tx.category || "Expense"}
-                    </Text>
-                    <Text
-                      style={[styles.txTime, { color: colors.fgMuted }]}
-                    >
-                      {tx.date} {tx.time ? `• ${formatTime(tx.time)}` : ""} • {tx.category || "General"}
-                    </Text>
-                  </View>
-
-                  <Text style={[styles.txAmount, { color: colors.fg }]}>
-                    -{money(tx.amount, settings.currency)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : (
-            <View style={styles.emptyCardContent}>
-              <Feather
-                name="inbox"
-                size={28}
-                color={colors.fgSubtle}
-                style={{ marginBottom: 6 }}
-              />
-              <Text style={[styles.emptyCardText, { color: colors.fgMuted }]}>
-                {activeDisplay.isBucketSelected
-                  ? `No transactions in ${activeDisplay.bucketLabel}`
-                  : "No transactions recorded for this period"}
-              </Text>
-            </View>
-          )}
-        </View>
-      </ScrollView>
+          <Text style={[styles.txAmount, { color: colors.fg }]}>
+            -{money(tx.amount, settings.currency)}
+          </Text>
+        </Pressable>
+      );
+    }}
+  />
 
       {/* Date Picker Modal (for Daily mode) */}
       <DateTimePickerModal
@@ -1318,14 +1487,15 @@ const styles = StyleSheet.create({
     paddingVertical: spacing[1],
   },
   donutWrapper: {
-    width: 100,
-    height: 100,
+    width: 88,
+    height: 88,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: spacing[4],
+    marginRight: spacing[3],
   },
   methodList: {
     flex: 1,
+    justifyContent: "center",
   },
   methodRow: {
     flexDirection: "row",
@@ -1337,30 +1507,39 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     flex: 1,
+    minWidth: 0,
+    marginRight: spacing[3],
   },
   methodColorDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     marginRight: spacing[2],
+    flexShrink: 0,
   },
   methodName: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.medium,
+    flex: 1,
   },
   methodRight: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
+    flexShrink: 0,
   },
   methodAmount: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
-    marginRight: 6,
+    marginRight: spacing[2],
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
   },
   methodPct: {
     fontSize: 11,
-    width: 32,
+    minWidth: 36,
     textAlign: "right",
+    fontVariant: ["tabular-nums"],
   },
   merchantCardContent: {
     flexDirection: "row",

@@ -52,6 +52,8 @@ class QuickAddActivity : AppCompatActivity() {
     private var enteredAmount = ""
     private var enteredDescription = ""
     private var isUpiDetected = false
+    private var passedDirection: String? = null
+    private var passedCardLast4: String? = null
     private var accounts: List<QuickAccount> = emptyList()
     private var categories: List<QuickCategory> = emptyList()
     private var defaultAccount: QuickAccount? = null
@@ -233,6 +235,8 @@ class QuickAddActivity : AppCompatActivity() {
             return
         }
 
+        passedDirection = intent?.getStringExtra("direction")
+        passedCardLast4 = intent?.getStringExtra("cardLast4")
         val upiAmount = intent?.getStringExtra("amount")
         val upiMerchant = intent?.getStringExtra("merchant")
         if (source == "upi_detected" && !upiAmount.isNullOrEmpty()) {
@@ -575,11 +579,16 @@ class QuickAddActivity : AppCompatActivity() {
 
         CoroutineScope(Dispatchers.IO).launch {
             val success = StorageHelper.saveTransaction(this@QuickAddActivity, transaction)
+            if (success) {
+                // Trigger Zeno Moments engine (floating popup / deferred moment)
+                com.sahilmulla.pocketflow.moments.ZenoMomentsEngine.onTransactionRecorded(this@QuickAddActivity, transaction)
+            }
             if (success && desc.isNotBlank()) {
                 StorageHelper.saveMerchantRule(this@QuickAddActivity, desc, category.id, category.name)
             }
-            if (!passedCardLast4.isNullOrBlank()) {
-                StorageHelper.syncAccountCardLast4(this@QuickAddActivity, account.id, passedCardLast4!)
+            val cardLast4 = passedCardLast4
+            if (!cardLast4.isNullOrBlank()) {
+                StorageHelper.syncAccountCardLast4(this@QuickAddActivity, account.id, cardLast4)
             }
 
             // Record notification for in-app display using clean format
@@ -593,16 +602,17 @@ class QuickAddActivity : AppCompatActivity() {
                 profileName = profileName,
                 accountNames = accountNames
             )
+            val notifTitle = NotificationTextFormatter.getTitleForDirection(txnType)
             StorageHelper.saveNotification(
                 this@QuickAddActivity,
-                NotificationTextFormatter.DEFAULT_TITLE,
+                notifTitle,
                 notifMessage
             )
 
             withContext(Dispatchers.Main) {
                 if (success) {
                     // Dispatch Android system banner notification
-                    dispatchSystemNotification(amount, category.name, desc)
+                    dispatchSystemNotification(amount, category.name, desc, txnType)
                     showSuccess()
                 } else {
                     showSaveError()
@@ -611,7 +621,7 @@ class QuickAddActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchSystemNotification(amount: Double, categoryName: String, description: String) {
+    private fun dispatchSystemNotification(amount: Double, categoryName: String, description: String, txnType: String? = null) {
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -647,6 +657,7 @@ class QuickAddActivity : AppCompatActivity() {
                 profileName = profileName,
                 accountNames = accountNames
             )
+            val title = NotificationTextFormatter.getTitleForDirection(txnType ?: passedDirection)
 
             val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(this, NOTIF_CHANNEL_ID)
@@ -654,7 +665,7 @@ class QuickAddActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(this)
             }.apply {
-                setContentTitle(NotificationTextFormatter.DEFAULT_TITLE)
+                setContentTitle(title)
                 setContentText(subText)
                 setSmallIcon(R.mipmap.ic_launcher)
                 setAutoCancel(true)

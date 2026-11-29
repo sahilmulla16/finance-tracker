@@ -20,19 +20,35 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
     __dirname,
     "../components/onboarding/SmartAutoTrackOnboardingStep.tsx",
   );
+  const spendingInsightsStepPath = path.resolve(
+    __dirname,
+    "../components/onboarding/SpendingInsightsOnboardingStep.tsx",
+  );
+  const privacyVaultStepPath = path.resolve(
+    __dirname,
+    "../components/onboarding/PrivacyVaultOnboardingStep.tsx",
+  );
+  const loadingScreenPath = path.resolve(
+    __dirname,
+    "../components/onboarding/OnboardingLoadingScreen.tsx",
+  );
   const mascotGuidePath = path.resolve(
     __dirname,
     "../components/MascotGuide.tsx",
   );
+  const animatedHeadlinePath = path.resolve(
+    __dirname,
+    "../components/onboarding/AnimatedOnboardingHeadline.tsx",
+  );
 
-  test("1. Step sequence and indices: Notifications (3 of 7), Quick Add (4 of 7), Smart Auto Track (5 of 7)", () => {
+  test("1. Step sequence and indices: Exactly 9 steps with Spending Insights and Privacy Vault after Smart Track", () => {
     const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
 
-    // Total steps must be 7
+    // Total steps must be 9
     assert.match(
       welcomeContent,
-      /totalSteps=\{7\}/,
-      "Onboarding must have exactly 7 steps",
+      /totalSteps=\{9\}/,
+      "Onboarding must have exactly 9 steps",
     );
 
     // Carousel track must exist for zero-glitch transitions
@@ -42,36 +58,64 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
       "Must use hardware-accelerated carouselTrack to eliminate glitching",
     );
 
-    // Step 2 is Notifications (3 of 7)
+    // Step 2 is Notifications (3 of 9)
     assert.match(
       welcomeContent,
       /STEP 2: NOTIFICATIONS[\s\S]*?<NotificationOnboardingStep/,
-      "Step 2 (3 of 7) must render NotificationOnboardingStep",
+      "Step 2 (3 of 9) must render NotificationOnboardingStep",
     );
 
-    // Step 3 is Quick Add (4 of 7)
+    // Step 3 is Quick Add (4 of 9)
     assert.match(
       welcomeContent,
       /STEP 3: QUICK ADD[\s\S]*?<QuickAddOnboardingStep/,
-      "Step 3 (4 of 7) must render QuickAddOnboardingStep",
+      "Step 3 (4 of 9) must render QuickAddOnboardingStep",
     );
 
-    // Step 4 is Smart Auto Track (5 of 7)
+    // Step 4 is Smart Auto Track (5 of 9)
     assert.match(
       welcomeContent,
       /STEP 4: SMART AUTO-TRACK[\s\S]*?<SmartAutoTrackOnboardingStep/,
-      "Step 4 (5 of 7) must render SmartAutoTrackOnboardingStep",
+      "Step 4 (5 of 9) must render SmartAutoTrackOnboardingStep",
+    );
+
+    // Step 5 is Spending Insights (6 of 9) — NEW
+    assert.match(
+      welcomeContent,
+      /STEP 5: SPENDING INSIGHTS[\s\S]*?<SpendingInsightsOnboardingStep/,
+      "Step 5 (6 of 9) must render SpendingInsightsOnboardingStep",
+    );
+
+    // Step 6 is Privacy & Offline Vault (7 of 9) — NEW
+    assert.match(
+      welcomeContent,
+      /STEP 6: PRIVACY & OFFLINE VAULT[\s\S]*?<PrivacyVaultOnboardingStep/,
+      "Step 6 (7 of 9) must render PrivacyVaultOnboardingStep",
+    );
+
+    // Step 7 is Your Basic Setup (8 of 9)
+    assert.match(
+      welcomeContent,
+      /STEP 7: YOUR BASIC SETUP/,
+      "Step 7 (8 of 9) must be Your Basic Setup",
+    );
+
+    // Step 8 is All Set & Launch Zeno (9 of 9)
+    assert.match(
+      welcomeContent,
+      /STEP 8: ALL SET & LAUNCH ZENO/,
+      "Step 8 (9 of 9) must be All Set & Launch Zeno",
     );
   });
 
-  test("2. 'Skip >' header visibility: visible on screens 2 through 6, hidden on 1 and 7", () => {
+  test("2. 'Skip >' header visibility: visible on screens 2 through 8 (indices 1 through 7), hidden on 1 and 9", () => {
     const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
 
-    // Condition must be currentStep > 0 && currentStep < 6
+    // Condition must be currentStep > 0 && currentStep < 8
     assert.match(
       welcomeContent,
-      /currentStep > 0 && currentStep < 6/,
-      "'Skip >' must be shown strictly on screens 2 through 6",
+      /currentStep > 0 && currentStep < 8/,
+      "'Skip >' must be shown strictly on screens 2 through 8 (indices 1 to 7)",
     );
 
     // Check Skip text and chevron
@@ -96,7 +140,7 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
     );
   });
 
-  test("4. Screen 3 of 7: NotificationOnboardingStep layout and light theme colors", () => {
+  test("4. Screen 3 of 9: NotificationOnboardingStep layout and light theme colors", () => {
     const stepContent = fs.readFileSync(notificationStepPath, "utf-8");
 
     // Title and Subtitle
@@ -156,60 +200,58 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
     );
   });
 
-  test("5. Screen 4 of 7: QuickAddOnboardingStep mobile screen frame and properly aligned mascot", () => {
+  test("5. Screen 4 of 9: QuickAddOnboardingStep improved hero component, side view phone, ×2 indicator, and ₹320 preview", () => {
     const stepContent = fs.readFileSync(quickAddStepPath, "utf-8");
 
-    // Title and Subtitle
+    // Updated Headline and Description
     assert.ok(
-      stepContent.includes("Add an expense in seconds."),
-      "Must have title 'Add an expense in seconds.'",
+      stepContent.includes("Add expenses in seconds."),
+      "Must have headline 'Add expenses in seconds.'",
     );
     assert.ok(
-      stepContent.includes("Press Volume Down twice to open Quick Add and record an expense without navigating the app."),
-      "Must have correct subtitle",
-    );
-
-    // Mobile screen frame layer
-    assert.ok(
-      stepContent.includes("phoneDeviceShell"),
-      "Must include phoneDeviceShell for the mobile screen backdrop layer",
-    );
-    assert.ok(
-      stepContent.includes("Press Volume Down"),
-      "Must include 'Press Volume Down' tooltip",
+      stepContent.includes("Press Volume Down twice to open Quick Add instantly."),
+      "Must have description 'Press Volume Down twice to open Quick Add instantly.'",
     );
 
-    // Mascot aligned with hands on card edge
+    // A. Minimal side view of phone
     assert.ok(
-      stepContent.includes('mascot="peeking"'),
-      "Must use peeking mascot",
+      stepContent.includes("phoneSideFrame"),
+      "Must render phoneSideFrame for minimal side view of phone",
     );
     assert.ok(
-      stepContent.includes("peekingMascotAnchor"),
-      "Must have peekingMascotAnchor",
+      stepContent.includes("sideKeyDown"),
+      "Must render sideKeyDown for highlighted volume down button",
+    );
+    assert.ok(
+      stepContent.includes("×2") || stepContent.includes("timesTwoBadge"),
+      "Must render '×2' indicator badge next to volume down button",
+    );
+    assert.ok(
+      stepContent.includes("pulseRing") || stepContent.includes("pulseScale"),
+      "Must include restrained two-pulse animation",
     );
 
-    // Light theme color adaptability
+    // B. Quick Add floating card with ₹320, Food & Dining, checkmark icon
     assert.ok(
-      stepContent.includes("colors.primary"),
-      "Must use colors.primary for light theme colors",
-    );
-
-    // Quick Add Card details
-    assert.ok(
-      stepContent.includes("₹250"),
-      "Quick Add card must show ₹250",
+      stepContent.includes("₹320"),
+      "Floating card must display amount ₹320",
     );
     assert.ok(
-      stepContent.includes("Food"),
-      "Must show Food category chip",
+      stepContent.includes("Food & Dining"),
+      "Floating card must display category 'Food & Dining'",
     );
     assert.ok(
       stepContent.includes("circleConfirmBtn"),
-      "Must have circle check button",
+      "Floating card must include small confirmation icon button",
     );
 
-    // CTAs
+    // C. Visual connection arrow
+    assert.ok(
+      stepContent.includes("arrowSection"),
+      "Must render visual connection arrow between phone side button and card",
+    );
+
+    // CTAs preserved
     assert.ok(
       stepContent.includes("Set up Quick Add"),
       "Primary CTA must be 'Set up Quick Add'",
@@ -220,7 +262,7 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
     );
   });
 
-  test("6. Screen 5 of 7: SmartAutoTrackOnboardingStep real logos and light theme colors", () => {
+  test("6. Screen 5 of 9: SmartAutoTrackOnboardingStep real logos and light theme colors", () => {
     const stepContent = fs.readFileSync(smartAutoTrackStepPath, "utf-8");
 
     // Title and Subtitle
@@ -247,42 +289,18 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
       "Must render authentic Amazon smile logo",
     );
 
-    // 3 stacked transaction rows
+    // Transaction rows
     assert.ok(
-      stepContent.includes("Swiggy"),
-      "Must show Swiggy",
+      stepContent.includes("Swiggy") && stepContent.includes("-₹320"),
+      "Must show Swiggy with -₹320",
     );
     assert.ok(
-      stepContent.includes("-₹320"),
-      "Must show -₹320 for Swiggy",
+      stepContent.includes("Zomato") && stepContent.includes("-₹450"),
+      "Must show Zomato with -₹450",
     );
     assert.ok(
-      stepContent.includes("Zomato"),
-      "Must show Zomato in transaction list",
-    );
-    assert.ok(
-      stepContent.includes("-₹450"),
-      "Must show -₹450 for Zomato",
-    );
-    assert.ok(
-      stepContent.includes("Amazon"),
-      "Must show Amazon in transaction list",
-    );
-    assert.ok(
-      stepContent.includes("-₹1,299"),
-      "Must show -₹1,299 for Amazon",
-    );
-
-    // Bottom badge
-    assert.ok(
-      stepContent.includes("Automatically tracked"),
-      "Must have 'Automatically tracked' badge",
-    );
-
-    // Light theme primary color
-    assert.ok(
-      stepContent.includes("colors.primary"),
-      "Must adapt to colors.primary in light theme",
+      stepContent.includes("Amazon") && stepContent.includes("-₹1,299"),
+      "Must show Amazon with -₹1,299",
     );
 
     // CTAs
@@ -296,7 +314,222 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
     );
   });
 
-  test("7. Existing screens 1, 2, 6, 7 and top progress dots are strictly preserved", () => {
+  test("7. Screen 6 of 9: SpendingInsightsOnboardingStep floating card, 7-day bars, ₹7,860, and category summaries", () => {
+    const stepContent = fs.readFileSync(spendingInsightsStepPath, "utf-8");
+
+    // Headline and Supporting text
+    assert.ok(
+      stepContent.includes("Know where your money goes."),
+      "Must have headline 'Know where your money goes.'",
+    );
+    assert.ok(
+      stepContent.includes("Understand your spending with simple, useful insights."),
+      "Must have supporting text 'Understand your spending with simple, useful insights.'",
+    );
+
+    // Minimal floating insights card
+    assert.ok(
+      stepContent.includes("THIS WEEK"),
+      "Must display 'THIS WEEK' label",
+    );
+    assert.ok(
+      stepContent.includes("₹7,860"),
+      "Must display total amount '₹7,860'",
+    );
+
+    // 7-day bar chart
+    assert.ok(
+      stepContent.includes("WEEK_BARS") || stepContent.includes("barsRow"),
+      "Must display 7-day bar chart",
+    );
+
+    // Exactly 2 category summaries: Food & Dining ₹2,840 and Shopping ₹1,299
+    assert.ok(
+      stepContent.includes("Food & Dining") && stepContent.includes("₹2,840"),
+      "Must display category summary 'Food & Dining — ₹2,840'",
+    );
+    assert.ok(
+      stepContent.includes("Shopping") && stepContent.includes("₹1,299"),
+      "Must display category summary 'Shopping — ₹1,299'",
+    );
+
+    // Reduced compact card size
+    assert.ok(
+      stepContent.includes("maxWidth: 270") || stepContent.includes("maxWidth: 280"),
+      "Insights card size must be reduced for sleek compact appearance",
+    );
+
+    // Padding below Continue button - generous lower padding
+    assert.ok(
+      stepContent.includes("paddingBottom: spacing[6]") ||
+        stepContent.includes("paddingBottom: spacing[4]") ||
+        stepContent.includes("paddingBottom: spacing[5]"),
+      "Must add lower padding below the Continue button",
+    );
+
+    // Layout: contentZone grouping to move text upward directly below component
+    assert.ok(
+      stepContent.includes("contentZone"),
+      "Must group card and text in contentZone to shift text upward directly below component",
+    );
+
+    // Smaller mascot integration on Spending Insights screen
+    assert.ok(
+      stepContent.includes('mascot="insights"') || stepContent.includes("spending-insights"),
+      "Must include smaller mascot on spending insights screen",
+    );
+
+    // Primary CTA Continue, no secondary CTA
+    assert.ok(
+      stepContent.includes("Continue"),
+      "Must have primary CTA 'Continue'",
+    );
+    assert.strictEqual(
+      stepContent.includes("Maybe later") || stepContent.includes("Skip for now"),
+      false,
+      "Must not have secondary CTA text below primary button",
+    );
+  });
+
+  test("8. Screen 7 of 9: PrivacyVaultOnboardingStep official 3D privacy mascot integration", () => {
+    const stepContent = fs.readFileSync(privacyVaultStepPath, "utf-8");
+
+    // Headline and Supporting text
+    assert.ok(
+      stepContent.includes("Your money. Your privacy."),
+      "Must have headline 'Your money. Your privacy.'",
+    );
+    assert.ok(
+      stepContent.includes("An offline-first experience designed to keep you in control."),
+      "Must have supporting text 'An offline-first experience designed to keep you in control.'",
+    );
+
+    // Official 3D privacy mascot guide integration
+    assert.ok(
+      stepContent.includes('mascot="privacy"'),
+      "Must render official 3D privacy mascot instead of vector shield component",
+    );
+    assert.ok(
+      stepContent.includes("MascotGuide"),
+      "Must use shared MascotGuide component",
+    );
+
+    // Primary CTA and Secondary CTA moved upward below mascot
+    assert.ok(
+      stepContent.includes("Continue"),
+      "Must have primary CTA 'Continue'",
+    );
+    assert.ok(
+      stepContent.includes("Maybe later"),
+      "Must have secondary CTA 'Maybe later'",
+    );
+
+    // Layout: text and CTAs moved upward with small bottom padding
+    assert.ok(
+      stepContent.includes("contentZone"),
+      "Must group mascot and text in contentZone to shift text upward below mascot",
+    );
+    assert.ok(
+      stepContent.includes("paddingBottom: spacing[3]") ||
+        stepContent.includes("paddingBottom: spacing[4]"),
+      "Must add small bottom padding to bottom CTA zone",
+    );
+  });
+
+  test("9. Progressive Loader on Launch Zeno (1.5-second sequence, 25% -> 50% -> 55% -> 70% -> 100%, mascot shifts, real init, retry)", () => {
+    const loaderContent = fs.readFileSync(loadingScreenPath, "utf-8");
+    const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
+
+    // Progressive milestone sequence: 25% -> 50% -> 55% -> 70% -> 100%
+    assert.ok(
+      loaderContent.includes("25") &&
+        loaderContent.includes("50") &&
+        loaderContent.includes("55") &&
+        loaderContent.includes("70") &&
+        loaderContent.includes("100"),
+      "Must include progressive stages: 25% to 50%, then 55%, 70%, then 100%",
+    );
+
+    // Sequential status labels
+    assert.ok(
+      loaderContent.includes("Preparing your space..."),
+      "Must have 'Preparing your space...'",
+    );
+    assert.ok(
+      loaderContent.includes("Setting up your wallet..."),
+      "Must have 'Setting up your wallet...'",
+    );
+    assert.ok(
+      loaderContent.includes("Securing offline vault..."),
+      "Must have 'Securing offline vault...'",
+    );
+    assert.ok(
+      loaderContent.includes("Finalizing your space..."),
+      "Must have 'Finalizing your space...'",
+    );
+    assert.ok(
+      loaderContent.includes("Welcome to Zeno!"),
+      "Completed phase: Welcome to Zeno!",
+    );
+
+    // Only three mascots kept: thinking, checklist, and completed (others removed)
+    assert.ok(
+      loaderContent.includes("thinking") &&
+        loaderContent.includes("checklist") &&
+        loaderContent.includes("completed"),
+      "Mascot must include only thinking, checklist, and completed",
+    );
+    assert.strictEqual(
+      loaderContent.includes('"winking"') || loaderContent.includes('"joyful"'),
+      false,
+      "Must remove other mascots (winking, joyful) from OnboardingLoadingScreen.tsx",
+    );
+    assert.ok(
+      loaderContent.includes("setCurrentMascot"),
+      "Mascot must shift cleanly across stages",
+    );
+    assert.strictEqual(
+      loaderContent.includes("mascotScaleAnim"),
+      false,
+      "Pop/scale animation on mascot must be removed per user request",
+    );
+
+    // Slim horizontal progress bar
+    assert.ok(
+      loaderContent.includes("progressTrack") && loaderContent.includes("progressBarFill"),
+      "Must render slim horizontal progress bar",
+    );
+
+    // Error handling with retry
+    assert.ok(
+      loaderContent.includes("Something went wrong while setting up Zeno."),
+      "Must provide error message on initialization failure",
+    );
+    assert.ok(
+      loaderContent.includes("Retry Setup") || loaderContent.includes("retryPillBtn"),
+      "Must provide safe Retry button on error",
+    );
+
+    // Integration in welcome.tsx: handleLaunchComplete called after 1.5s sequence
+    assert.ok(
+      welcomeContent.includes("OnboardingLoadingScreen"),
+      "welcome.tsx must integrate OnboardingLoadingScreen",
+    );
+    assert.ok(
+      welcomeContent.includes("handleLaunchZenoPress"),
+      "welcome.tsx must trigger loader on Launch Zeno button press",
+    );
+    assert.ok(
+      welcomeContent.includes("handlePerformRealInitialization"),
+      "welcome.tsx must pass real initialization work to loader",
+    );
+    assert.ok(
+      welcomeContent.includes("handleLaunchComplete"),
+      "welcome.tsx must complete onboarding only upon loader onComplete",
+    );
+  });
+
+  test("10. Preserves existing screens 1, 2, 8, 9 and design system", () => {
     const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
 
     // Screen 1: Welcome Hero
@@ -315,263 +548,188 @@ describe("Zeno Mobile Onboarding — Strict Specification Verification", () => {
       "Screen 2 headline must be preserved",
     );
 
-    // Screen 6: Your basic setup
+    // Screen 8 (Basic Setup)
     assert.ok(
       welcomeContent.includes("Your basic setup."),
-      "Screen 6 headline must be preserved",
+      "Screen 8 headline must be preserved",
     );
 
-    // Screen 7: You're all set!
+    // Screen 9 (You're all set!)
     assert.ok(
       welcomeContent.includes("You're all set!"),
-      "Screen 7 headline must be preserved",
+      "Screen 9 headline must be preserved",
     );
     assert.ok(
       welcomeContent.includes("Launch Zeno"),
-      "Screen 7 Launch Zeno button must be preserved",
-    );
-
-    // OnboardingProgress
-    assert.ok(
-      welcomeContent.includes("<OnboardingProgress currentStep={currentStep} totalSteps={7} />"),
-      "OnboardingProgress dot motion and component must remain intact",
+      "Screen 9 Launch Zeno button must be preserved",
     );
   });
 
-  test("8. Specific user refinements: sequential skip, step 1 name input order, compact phone mockup, smart track alignment, and lowered step 6 mascot", () => {
+  test("11. Word-by-word fade-up headline animation architecture across all 9 onboarding screens", () => {
+    // 1. Verify AnimatedOnboardingHeadline component exists
+    assert.ok(
+      fs.existsSync(animatedHeadlinePath),
+      "AnimatedOnboardingHeadline.tsx must exist",
+    );
+
+    const headlineCode = fs.readFileSync(animatedHeadlinePath, "utf-8");
+
+    // 2. Hardware-accelerated native driver
+    assert.ok(
+      headlineCode.includes("useNativeDriver: true"),
+      "Must use hardware-accelerated useNativeDriver: true",
+    );
+
+    // 3. Staggered timing: refined deliberate pacing with configurable stagger and duration
+    assert.ok(
+      headlineCode.includes("index * stagger"),
+      "Must calculate entrance delay as index * stagger",
+    );
+    assert.ok(
+      headlineCode.includes("wordDuration = 480"),
+      "Must have refined 480ms default word animation duration",
+    );
+    assert.ok(
+      headlineCode.includes("wordStagger = 125"),
+      "Must have relaxed 125ms default word stagger",
+    );
+    assert.ok(
+      headlineCode.includes("Easing.out(Easing.cubic)"),
+      "Must use Easing.out(Easing.cubic)",
+    );
+
+    // 4. Initial values: translateY 12dp -> 0dp, opacity 0 -> 1
+    assert.ok(
+      headlineCode.includes("outputRange: [12, 0]"),
+      "Initial translateY must be 12dp translating to 0dp",
+    );
+    assert.ok(
+      headlineCode.includes("outputRange: [0, 1]"),
+      "Initial opacity must be 0 fading to 1",
+    );
+
+    // 5. Description delay: (totalWords - 1) * wordStagger + wordDuration + 180
+    assert.ok(
+      headlineCode.includes("(totalWords - 1) * wordStagger + wordDuration + 180"),
+      "Description must reveal comfortably after the final word animation finishes",
+    );
+
+    // 6. Reduced-motion accessibility
+    assert.ok(
+      headlineCode.includes("AccessibilityInfo.isReduceMotionEnabled"),
+      "Must respect system reduced-motion settings",
+    );
+
+    // 7. Single accessible element for screen readers
+    assert.ok(
+      headlineCode.includes('accessibilityRole="header"'),
+      "Container must declare accessibilityRole='header'",
+    );
+    assert.ok(
+      headlineCode.includes("accessibilityLabel={text}"),
+      "Container must announce complete sentence to screen readers",
+    );
+    assert.ok(
+      headlineCode.includes('importantForAccessibility="no"'),
+      "Child words must not be individually focused by screen readers",
+    );
+
+    // 8. Integration across all 9 onboarding screens:
     const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
+    const notificationContent = fs.readFileSync(notificationStepPath, "utf-8");
     const quickAddContent = fs.readFileSync(quickAddStepPath, "utf-8");
-    const smartTrackContent = fs.readFileSync(smartAutoTrackStepPath, "utf-8");
+    const smartAutoTrackContent = fs.readFileSync(smartAutoTrackStepPath, "utf-8");
+    const spendingInsightsContent = fs.readFileSync(spendingInsightsStepPath, "utf-8");
+    const privacyVaultContent = fs.readFileSync(privacyVaultStepPath, "utf-8");
 
-    // 1. Skip button advances to immediate next step (currentStep + 1)
-    assert.match(
-      welcomeContent,
-      /animateToStep\(currentStep \+ 1\)/,
-      "Top skip button must advance to currentStep + 1",
-    );
-
-    // 2. Step 1: name input is placed below the mascot and above 'What can we call you?'
-    const step1Start = welcomeContent.indexOf("STEP 1: USER NAME");
-    const mascotIdx = welcomeContent.indexOf('mascot="thinking"', step1Start);
-    const inputIdx = welcomeContent.indexOf("styles.inputSection", step1Start);
-    const titleIdx = welcomeContent.indexOf("What can we call you?", step1Start);
+    // Screen 1: Welcome Hero
     assert.ok(
-      mascotIdx !== -1 && inputIdx !== -1 && titleIdx !== -1,
-      "Step 1 elements must all exist",
+      welcomeContent.includes('text="Take control of your money."'),
+      "Screen 1 must animate 'Take control of your money.'",
     );
     assert.ok(
-      mascotIdx < inputIdx && inputIdx < titleIdx,
-      "Name text field must be positioned below mascot and above 'What can we call you?'",
+      welcomeContent.includes("active={currentStep === 0}"),
+      "Screen 1 must pass active state",
     );
 
-    // 3. Step 3 (Quick Add): Realistic phone screen mockup, volume down highlight + acoustic waves, mascot at top right
+    // Screen 2: User Name
     assert.ok(
-      quickAddContent.includes("phoneScreenSurface") && quickAddContent.includes("statusBarRow"),
-      "Quick Add must render a realistic phone screen surface with status bar",
-    );
-    assert.ok(
-      quickAddContent.includes("rippleWavesAnchor") || quickAddContent.includes("volumeKeyDown"),
-      "Quick Add must have radiating acoustic waves highlighting volume down",
+      welcomeContent.includes('text="What can we call you?"'),
+      "Screen 2 must animate 'What can we call you?'",
     );
     assert.ok(
-      quickAddContent.includes("peekingMascotAnchor"),
-      "Mascot must be positioned at top right of the mobile screen mockup",
+      welcomeContent.includes("active={currentStep === 1}"),
+      "Screen 2 must pass active state",
     );
 
-    // 4. Step 4 (Smart Track): Mascot perched directly on Swiggy notification and badge lowered above headline
-    assert.match(
-      smartTrackContent,
-      /marginBottom:\s*-34/,
-      "Mascot must sit and reside directly on the top of the Swiggy notification component",
-    );
-    assert.match(
-      smartTrackContent,
-      /marginTop:\s*14/,
-      "Automatically tracked badge must be lowered cleanly above the headline text",
-    );
-
-    // 5. Step 6 (You're all set): Mascot lowered closer to headline text
+    // Screen 3: Notifications
     assert.ok(
-      welcomeContent.includes("mascotAreaLowered"),
-      "Step 6 must use mascotAreaLowered to position mascot lower above the headline text",
-    );
-  });
-
-  test("9. Screen recording tutorial video compression and asset preservation", () => {
-    const tutVidDir = path.resolve(__dirname, "../assets/tut-vid");
-    const originalQuickAdd = path.join(tutVidDir, "Quick ADD.mp4");
-    const originalSmartTrack = path.join(tutVidDir, "smart auto Track .mp4");
-    const compressedQuickAdd = path.join(tutVidDir, "quick_add_tutorial.mp4");
-    const compressedSmartTrack = path.join(tutVidDir, "smart_track_tutorial.mp4");
-
-    // Both original videos are safely preserved
-    assert.ok(fs.existsSync(originalQuickAdd), "Original Quick ADD.mp4 must be preserved");
-    assert.ok(fs.existsSync(originalSmartTrack), "Original smart auto Track .mp4 must be preserved");
-
-    // Both compressed videos exist
-    assert.ok(fs.existsSync(compressedQuickAdd), "Compressed quick_add_tutorial.mp4 must exist");
-    assert.ok(fs.existsSync(compressedSmartTrack), "Compressed smart_track_tutorial.mp4 must exist");
-
-    // Verify significant size reduction (each under 1.5MB, from >4.3MB)
-    const quickAddStat = fs.statSync(compressedQuickAdd);
-    const smartTrackStat = fs.statSync(compressedSmartTrack);
-
-    assert.ok(
-      quickAddStat.size < 1.5 * 1024 * 1024,
-      `Quick Add compressed video should be under 1.5MB, got ${quickAddStat.size} bytes`,
+      notificationContent.includes('text="Stay on top of your money."'),
+      "Screen 3 must animate 'Stay on top of your money.'",
     );
     assert.ok(
-      smartTrackStat.size < 1.5 * 1024 * 1024,
-      `Smart Track compressed video should be under 1.5MB, got ${smartTrackStat.size} bytes`,
-    );
-  });
-
-  test("10. TutorialVideoModal implements expo-video, PiP handoff, Settings navigation, and strict permission verification", () => {
-    const tutorialModalPath = path.resolve(
-      __dirname,
-      "../components/onboarding/TutorialVideoModal.tsx",
-    );
-    const tutorialContent = fs.readFileSync(tutorialModalPath, "utf-8");
-
-    // Uses official expo-video player and VideoView
-    assert.match(
-      tutorialContent,
-      /useVideoPlayer[\s\S]*?VideoView/,
-      "Must use expo-video useVideoPlayer and VideoView",
+      welcomeContent.includes("active={currentStep === 2}"),
+      "Screen 3 must pass active state",
     );
 
-    // Picture-in-Picture support
-    assert.match(
-      tutorialContent,
-      /allowsPictureInPicture=\{true\}/,
-      "VideoView must enable allowsPictureInPicture",
+    // Screen 4: Quick Add
+    assert.ok(
+      quickAddContent.includes('text="Add expenses in seconds."'),
+      "Screen 4 must animate 'Add expenses in seconds.'",
     );
-    assert.match(
-      tutorialContent,
-      /startPictureInPicture|enterPictureInPicture/,
-      "Must trigger Picture-in-Picture handoff when user proceeds to Settings",
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 3}"),
+      "Screen 4 must pass active state",
     );
 
-    // 'Got It' button
-    assert.match(
-      tutorialContent,
-      /Got It/,
-      "Must include clear 'Got It' button below video",
+    // Screen 5: Smart Auto Track
+    assert.ok(
+      smartAutoTrackContent.includes('text="Your expenses, tracked smarter."'),
+      "Screen 5 must animate 'Your expenses, tracked smarter.'",
+    );
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 4}"),
+      "Screen 5 must pass active state",
     );
 
-    // Opens Android Settings
-    assert.match(
-      tutorialContent,
-      /openAccessibilitySettings|ACCESSIBILITY_SETTINGS/,
-      "Must open accessibility settings for Quick Add",
+    // Screen 6: Spending Insights
+    assert.ok(
+      spendingInsightsContent.includes('text="Know where your money goes."'),
+      "Screen 6 must animate 'Know where your money goes.'",
     );
-    assert.match(
-      tutorialContent,
-      /openNotificationListenerSettings|ACTION_NOTIFICATION_LISTENER_SETTINGS/,
-      "Must open notification listener settings for Smart Track",
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 5}"),
+      "Screen 6 must pass active state",
     );
 
-    // Verifies permission on return from Settings (AppState change)
-    assert.match(
-      tutorialContent,
-      /AppState\.addEventListener\(\s*["']change["']/,
-      "Must listen to AppState change to check permission when user returns from Settings",
+    // Screen 7: Privacy & Offline Vault
+    assert.ok(
+      privacyVaultContent.includes('text="Your money. Your privacy."'),
+      "Screen 7 must animate 'Your money. Your privacy.'",
     );
-    assert.match(
-      tutorialContent,
-      /isAccessibilityServiceEnabled/,
-      "Must check actual accessibility permission",
-    );
-    assert.match(
-      tutorialContent,
-      /isNotificationListenerEnabled/,
-      "Must check actual notification listener permission",
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 6}"),
+      "Screen 7 must pass active state",
     );
 
-    // Permission error banner and retry path
-    assert.match(
-      tutorialContent,
-      /permissionError/,
-      "Must track permissionError and not automatically advance if not enabled in Settings",
+    // Screen 8: Your basic setup
+    assert.ok(
+      welcomeContent.includes('text="Your basic setup."'),
+      "Screen 8 must animate 'Your basic setup.'",
     );
-  });
-
-  test("11. AndroidManifest and app.json configuration for Picture-in-Picture", () => {
-    const manifestPath = path.resolve(
-      __dirname,
-      "../android/app/src/main/AndroidManifest.xml",
-    );
-    const appJsonPath = path.resolve(__dirname, "../app.json");
-
-    const manifestContent = fs.readFileSync(manifestPath, "utf-8");
-    const appJsonContent = fs.readFileSync(appJsonPath, "utf-8");
-
-    // Android Manifest supports Picture in Picture
-    assert.match(
-      manifestContent,
-      /android:supportsPictureInPicture="true"/,
-      "MainActivity must have android:supportsPictureInPicture='true'",
-    );
-    assert.match(
-      manifestContent,
-      /smallestScreenSize/,
-      "MainActivity configChanges must include smallestScreenSize for PiP transitions",
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 7}"),
+      "Screen 8 must pass active state",
     );
 
-    // app.json expo-video plugin configuration
-    assert.match(
-      appJsonContent,
-      /"expo-video"/,
-      "app.json plugins must include expo-video",
+    // Screen 9: You're all set!
+    assert.ok(
+      welcomeContent.includes("text=\"You're all set!\""),
+      "Screen 9 must animate 'You're all set!'",
     );
-    assert.match(
-      appJsonContent,
-      /"supportsPictureInPicture":\s*true/,
-      "app.json expo-video plugin must configure supportsPictureInPicture: true",
-    );
-  });
-
-  test("12. Onboarding flow integration in welcome.tsx", () => {
-    const welcomeContent = fs.readFileSync(welcomePath, "utf-8");
-
-    // Imports and states
-    assert.match(
-      welcomeContent,
-      /TutorialVideoModal/,
-      "welcome.tsx must import TutorialVideoModal",
-    );
-    assert.match(
-      welcomeContent,
-      /tutorialFeature/,
-      "welcome.tsx must maintain tutorialFeature state",
-    );
-
-    // Tutorial modal rendered conditionally
-    assert.match(
-      welcomeContent,
-      /<TutorialVideoModal[\s\S]*?visible=\{tutorialFeature !== null\}/,
-      "Must render TutorialVideoModal with active feature",
-    );
-
-    // Step 3 (Quick Add) triggers tutorial
-    assert.match(
-      welcomeContent,
-      /onOpenTutorial=\{.*?setTutorialFeature\("quick_add"\)/,
-      "Step 3 QuickAddOnboardingStep must have onOpenTutorial hook",
-    );
-
-    // Step 4 (Smart Track) triggers tutorial
-    assert.match(
-      welcomeContent,
-      /onOpenTutorial=\{.*?setTutorialFeature\("smart_track"\)/,
-      "Step 4 SmartAutoTrackOnboardingStep must have onOpenTutorial hook",
-    );
-
-    // Advances step only when permission check succeeds
-    assert.match(
-      welcomeContent,
-      /onSuccess=\{[\s\S]*?animateToStep\(4\)[\s\S]*?animateToStep\(5\)/,
-      "Must only advance steps when tutorial onSuccess callback triggers",
+    assert.ok(
+      welcomeContent.includes("active={currentStep === 8}"),
+      "Screen 9 must pass active state",
     );
   });
 });

@@ -20,12 +20,13 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFinance, type SavingsGoal } from "@/context/FinanceContext";
 import { useColors } from "@/hooks/useColors";
-import { money, currencySymbol } from "@/utils/format";
+import { money, currencySymbol, getLocalDateString } from "@/utils/format";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
-import { BankLogo, DeleteConfirmationModal } from "@/components/ui";
+import { BankLogo, CategoryVisual, DeleteConfirmationModal } from "@/components/ui";
+import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import { saveGoalImage } from "@/services/profileImageService";
 
-function getDaysLeft(
+export function getDaysLeft(
   targetDate?: string,
 ): { days: number; text: string; isPast: boolean } | null {
   if (!targetDate) return null;
@@ -72,6 +73,7 @@ export default function SavingsScreen() {
   const [targetAmount, setTargetAmount] = useState("");
   const [initialAmount, setInitialAmount] = useState("");
   const [targetDate, setTargetDate] = useState("");
+  const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [isPickingImage, setIsPickingImage] = useState(false);
 
@@ -208,6 +210,15 @@ export default function SavingsScreen() {
     setDeleteModalVisible(true);
   };
 
+  const handleDeleteFromEdit = () => {
+    if (!editingGoal) return;
+    const target = editingGoal;
+    setCreateModalVisible(false);
+    setTimeout(() => {
+      handleDelete(target);
+    }, 150);
+  };
+
   const handleConfirmDelete = async () => {
     if (!goalToDelete) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -230,22 +241,13 @@ export default function SavingsScreen() {
         <Text style={[styles.headerTitle, { color: colors.fg }]}>
           Savings Goals
         </Text>
-        <Pressable
-          onPress={handleOpenCreate}
-          style={[styles.addBtn, { backgroundColor: colors.primary }]}
-          hitSlop={8}
-        >
-          <Feather name="plus" size={18} color={colors.onPrimary} />
-          <Text style={[styles.addBtnText, { color: colors.onPrimary }]}>
-            New
-          </Text>
-        </Pressable>
+        <View style={{ width: 40 }} />
       </View>
 
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: spacing[4],
-          paddingBottom: insets.bottom + 60,
+          paddingBottom: insets.bottom + 110,
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -355,230 +357,189 @@ export default function SavingsScreen() {
                       ),
                     )
                   : 0;
-              const remaining = Math.max(
-                0,
-                goal.targetAmount - goal.currentAmount,
-              );
-              const daysInfo = getDaysLeft(goal.targetDate);
-              const goalColor = colors.primary;
 
               return (
-                <View
+                <Pressable
                   key={goal.id}
-                  style={[
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    handleOpenEdit(goal);
+                  }}
+                  onLongPress={() => handleDelete(goal)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${goal.name}, ${pct}% saved. Tap to edit.`}
+                  style={({ pressed }) => [
                     styles.goalCard,
                     {
                       backgroundColor: colors.surface,
                       borderColor: colors.border,
+                      opacity: pressed ? 0.94 : 1,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
                     },
                   ]}
                 >
-                  {/* Background Cover Photo for Rectangular Goal Card */}
-                  {goal.imageUrl && (
-                    <View style={styles.rectangularGoalBgContainer} pointerEvents="none">
+                  {/* Full-bleed left image with smooth center fade */}
+                  <View style={styles.goalBleedImageWrap} pointerEvents="none">
+                    {goal.imageUrl ? (
                       <Image
                         source={{ uri: goal.imageUrl }}
-                        style={styles.rectangularGoalBgImage}
+                        style={StyleSheet.absoluteFillObject}
                         resizeMode="cover"
                       />
-                      {/* 85% Background Overlay for High Contrast & Text Readability */}
-                      <View
-                        style={[
-                          styles.rectangularGoalOverlay,
-                          {
-                            backgroundColor: isDark
-                              ? "rgba(10, 14, 13, 0.85)"
-                              : "rgba(255, 255, 255, 0.85)",
-                          },
-                        ]}
-                      />
-                    </View>
-                  )}
-
-                  {/* Card Header: Avatar, Name, Days pill, Actions */}
-                  <View style={styles.goalCardHeader}>
-                    <View style={styles.goalTitleGroup}>
-                      <View
-                        style={[
-                          styles.goalIconTile,
-                          { backgroundColor: `${goalColor}18` },
-                        ]}
-                      >
-                        <Feather name="target" size={18} color={goalColor} />
+                    ) : (
+                      <View style={styles.goalBleedFallback}>
+                        <CategoryVisual
+                          categoryName={goal.category || goal.name}
+                          size={54}
+                        />
                       </View>
-                      <View style={styles.goalNameCol}>
+                    )}
+                    <LinearGradient
+                      colors={[
+                        "transparent",
+                        "transparent",
+                        isDark
+                          ? "rgba(23, 26, 24, 0.60)"
+                          : "rgba(255, 255, 255, 0.60)",
+                        colors.surface,
+                      ]}
+                      locations={[0, 0.4, 0.72, 1.0]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={StyleSheet.absoluteFillObject}
+                    />
+                  </View>
+
+                  {/* Foreground Content */}
+                  <View style={styles.goalCardForeground}>
+                    {/* Spacer over left image region */}
+                    <View style={styles.goalLeftSpacer} />
+
+                    {/* Right Section: 100% clean card surface */}
+                    <View style={styles.goalRightSection}>
+                      {/* Top Row: Name on Left, Percentage on Right */}
+                      <View style={styles.goalHeaderRow}>
                         <Text
                           style={[styles.goalName, { color: colors.fg }]}
                           numberOfLines={1}
                         >
                           {goal.name}
                         </Text>
-                        {daysInfo && (
-                          <View
-                            style={[
-                              styles.miniPill,
-                              {
-                                backgroundColor: daysInfo.isPast
-                                  ? "rgba(239, 68, 68, 0.12)"
-                                  : colors.surfaceRecessed,
-                              },
-                            ]}
-                          >
-                            <Feather
-                              name="clock"
-                              size={10}
-                              color={
-                                daysInfo.isPast ? "#EF4444" : colors.fgMuted
-                              }
-                            />
-                            <Text
-                              style={[
-                                styles.miniPillText,
-                                {
-                                  color: daysInfo.isPast
-                                    ? "#EF4444"
-                                    : colors.fgMuted,
-                                },
-                              ]}
-                            >
-                              {daysInfo.text}
-                            </Text>
-                          </View>
-                        )}
+                        <Text style={[styles.goalPct, { color: colors.fg }]}>
+                          {pct}%
+                        </Text>
+                      </View>
+
+                      {/* Horizontal Progress Bar */}
+                      <View
+                        style={[
+                          styles.goalProgressTrack,
+                          { backgroundColor: colors.surfaceRecessed },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.goalProgressFill,
+                            {
+                              width: `${pct}%`,
+                              backgroundColor: colors.primary,
+                            },
+                          ]}
+                        />
+                      </View>
+
+                      {/* Bottom Row: Current Saved Amount and Target Amount */}
+                      <View style={styles.goalAmountRow}>
+                        <Text
+                          style={[styles.savedValue, { color: colors.fg }]}
+                          numberOfLines={1}
+                        >
+                          {money(goal.currentAmount, settings.currency)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.targetValue,
+                            { color: colors.fgSubtle },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {" / "}
+                          {money(goal.targetAmount, settings.currency)}
+                        </Text>
                       </View>
                     </View>
-
-                    <View style={styles.cardHeaderActions}>
-                      <Pressable
-                        onPress={() => handleOpenEdit(goal)}
-                        hitSlop={8}
-                        style={styles.actionIconBtn}
-                      >
-                        <Feather
-                          name="edit-2"
-                          size={14}
-                          color={colors.fgSubtle}
-                        />
-                      </Pressable>
-                      <Pressable
-                        onPress={() => handleDelete(goal)}
-                        hitSlop={8}
-                        style={styles.actionIconBtn}
-                      >
-                        <Feather
-                          name="trash-2"
-                          size={14}
-                          color={colors.fgSubtle}
-                        />
-                      </Pressable>
-                    </View>
                   </View>
-
-                  {/* Amounts Row */}
-                  <View style={styles.goalAmountRow}>
-                    <View style={styles.goalAmountLeft}>
-                      <Text style={[styles.savedValue, { color: colors.fg }]}>
-                        {money(goal.currentAmount, settings.currency)}
-                      </Text>
-                      <Text
-                        style={[styles.targetValue, { color: colors.fgSubtle }]}
-                      >
-                        {" "}
-                        / {money(goal.targetAmount, settings.currency)}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.goalPctBadge,
-                        { backgroundColor: `${goalColor}18` },
-                      ]}
-                    >
-                      <Text style={[styles.goalPctText, { color: goalColor }]}>
-                        {pct}%
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Progress Bar */}
-                  <View
-                    style={[
-                      styles.goalTrack,
-                      { backgroundColor: colors.surfaceRecessed },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.goalFill,
-                        {
-                          width: `${pct}%`,
-                          backgroundColor: goalColor,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  {/* Bottom Row: Remaining + Add Funds button */}
-                  <View style={styles.goalBottomRow}>
-                    <Text
-                      style={[styles.remainingText, { color: colors.fgMuted }]}
-                    >
-                      {remaining === 0
-                        ? "Goal Achieved! 🎉"
-                        : `${money(remaining, settings.currency)} to go`}
-                    </Text>
-
-                    <Pressable
-                      onPress={() => handleOpenDeposit(goal)}
-                      style={[
-                        styles.addFundsBtn,
-                        { backgroundColor: `${goalColor}18` },
-                      ]}
-                      hitSlop={6}
-                    >
-                      <Feather name="plus" size={13} color={goalColor} />
-                      <Text
-                        style={[styles.addFundsBtnText, { color: goalColor }]}
-                      >
-                        Add Funds
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
+                </Pressable>
               );
             })
           )}
         </View>
       </ScrollView>
 
-      {/* Create / Edit Goal Modal */}
+      {/* Anchored Bottom New Goal Button */}
+      <View
+        style={[
+          styles.bottomBarContainer,
+          {
+            paddingBottom: insets.bottom + 20,
+            backgroundColor: colors.canvas,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={handleOpenCreate}
+          style={({ pressed }) => [
+            styles.bottomNewGoalBtn,
+            {
+              backgroundColor: colors.primary,
+              opacity: pressed ? 0.92 : 1,
+              transform: [{ scale: pressed ? 0.99 : 1 }],
+            },
+          ]}
+        >
+          <Feather name="plus" size={18} color={colors.onPrimary} />
+          <Text
+            style={[styles.bottomNewGoalBtnText, { color: colors.onPrimary }]}
+          >
+            New Goal
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Centered Create / Edit Goal Modal */}
       <Modal
         visible={createModalVisible}
         transparent
-        animationType="slide"
+        animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setCreateModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlayCenter}
+        >
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => setCreateModalVisible(false)}
           />
           <View
             style={[
-              styles.modalSheet,
+              styles.modalCardCenter,
               {
                 backgroundColor: colors.surface,
-                paddingBottom: Math.max(insets.bottom, 24),
+                borderColor: colors.border,
+                maxHeight: "85%",
               },
             ]}
           >
-            <View
-              style={[styles.modalHandle, { backgroundColor: colors.fgSubtle }]}
-            />
             <View style={styles.modalHeaderRow}>
               <Text style={[styles.modalTitle, { color: colors.fg }]}>
                 {editingGoal ? "Edit Savings Goal" : "New Savings Goal"}
               </Text>
-              <Pressable onPress={() => setCreateModalVisible(false)}>
+              <Pressable
+                onPress={() => setCreateModalVisible(false)}
+                hitSlop={8}
+              >
                 <Feather name="x" size={20} color={colors.fgMuted} />
               </Pressable>
             </View>
@@ -685,20 +646,51 @@ export default function SavingsScreen() {
                 ]}
               />
 
-              {/* Target Date */}
+              {/* Target Date with Existing Calendar Component */}
               <Text style={[styles.inputLabel, { color: colors.fgMuted }]}>
-                TARGET DATE (OPTIONAL, YYYY-MM-DD)
+                TARGET DATE (OPTIONAL)
               </Text>
-              <TextInput
-                value={targetDate}
-                onChangeText={setTargetDate}
-                placeholder="2026-12-31"
-                placeholderTextColor={colors.fgSubtle}
+              <Pressable
+                onPress={() => setCalendarModalVisible(true)}
                 style={[
-                  styles.textInput,
-                  { backgroundColor: colors.surfaceRecessed, color: colors.fg },
+                  styles.targetDateSelector,
+                  { backgroundColor: colors.surfaceRecessed, borderColor: colors.border },
                 ]}
-              />
+              >
+                <Feather
+                  name="calendar"
+                  size={16}
+                  color={targetDate ? colors.primary : colors.fgMuted}
+                  style={{ marginRight: 8 }}
+                />
+                <Text
+                  style={[
+                    styles.targetDateText,
+                    { color: targetDate ? colors.fg : colors.fgSubtle },
+                  ]}
+                >
+                  {targetDate || "Select target date"}
+                </Text>
+                {targetDate ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      setTargetDate("");
+                    }}
+                    hitSlop={8}
+                    style={{ marginLeft: "auto", padding: 4 }}
+                  >
+                    <Feather name="x-circle" size={14} color={colors.fgMuted} />
+                  </Pressable>
+                ) : (
+                  <Feather
+                    name="chevron-right"
+                    size={16}
+                    color={colors.fgSubtle}
+                    style={{ marginLeft: "auto" }}
+                  />
+                )}
+              </Pressable>
 
               <Pressable
                 onPress={handleSaveGoal}
@@ -716,10 +708,41 @@ export default function SavingsScreen() {
                   {editingGoal ? "Save Changes" : "Create Goal"}
                 </Text>
               </Pressable>
+
+              {editingGoal && (
+                <Pressable
+                  onPress={handleDeleteFromEdit}
+                  style={[
+                    styles.deleteGoalBtn,
+                    {
+                      backgroundColor: `${colors.error}14`,
+                      borderColor: `${colors.error}35`,
+                    },
+                  ]}
+                >
+                  <Feather name="trash-2" size={16} color={colors.error} />
+                  <Text
+                    style={[styles.deleteGoalBtnText, { color: colors.error }]}
+                  >
+                    Delete Goal
+                  </Text>
+                </Pressable>
+              )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
+
+      {/* Existing Zeno Calendar Component */}
+      <DateTimePickerModal
+        visible={calendarModalVisible}
+        currentDate={targetDate || getLocalDateString(new Date())}
+        onConfirm={(date) => {
+          setTargetDate(date);
+          setCalendarModalVisible(false);
+        }}
+        onClose={() => setCalendarModalVisible(false)}
+      />
 
       {/* Centered Deposit Funds Modal with Account Deduction */}
       <Modal
@@ -1071,87 +1094,72 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.semibold,
   },
   goalCard: {
+    height: 118,
     borderRadius: radius.xl,
-    padding: spacing[4],
     borderWidth: 1,
     overflow: "hidden",
     position: "relative",
   },
-  rectangularGoalBgContainer: {
-    ...StyleSheet.absoluteFillObject,
+  goalBleedImageWrap: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: "48%",
     overflow: "hidden",
-    borderRadius: radius.xl,
   },
-  rectangularGoalBgImage: {
+  goalBleedFallback: {
     width: "100%",
     height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingRight: 16,
   },
-  rectangularGoalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+  goalCardForeground: {
+    flex: 1,
+    flexDirection: "row",
+    height: "100%",
   },
-  goalCardHeader: {
+  goalLeftSpacer: {
+    width: "36%",
+  },
+  goalRightSection: {
+    flex: 1,
+    height: "100%",
+    paddingLeft: spacing[2],
+    paddingRight: spacing[4],
+    justifyContent: "space-between",
+    paddingVertical: spacing[3],
+  },
+  goalHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: spacing[3],
-  },
-  goalTitleGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[3],
-    flex: 1,
-  },
-  goalIconTile: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  goalImage: {
-    width: "100%",
-    height: "100%",
-  },
-  goalNameCol: {
-    flex: 1,
-    gap: 2,
   },
   goalName: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.semibold,
+    flex: 1,
+    marginRight: spacing[2],
+  },
+  goalPct: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,
   },
-  miniPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: spacing[2],
-    paddingVertical: 2,
-    borderRadius: radius.full,
-    alignSelf: "flex-start",
+  goalProgressTrack: {
+    height: 7,
+    borderRadius: 4,
+    overflow: "hidden",
+    marginVertical: spacing[1],
   },
-  miniPillText: {
-    fontSize: 10,
-    fontWeight: fontWeight.medium,
-  },
-  cardHeaderActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing[1],
-  },
-  actionIconBtn: {
-    padding: spacing[2],
-    borderRadius: radius.sm,
+  goalProgressFill: {
+    height: "100%",
+    borderRadius: 4,
   },
   goalAmountRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "baseline",
-    marginBottom: spacing[2],
-  },
-  goalAmountLeft: {
-    flexDirection: "row",
-    alignItems: "baseline",
+    flexWrap: "nowrap",
   },
   savedValue: {
     fontSize: fontSize.xl,
@@ -1159,44 +1167,33 @@ const styles = StyleSheet.create({
   },
   targetValue: {
     fontSize: fontSize.sm,
+    fontWeight: fontWeight.regular,
   },
-  goalPctBadge: {
-    paddingHorizontal: spacing[2],
-    paddingVertical: 2,
-    borderRadius: radius.full,
+  bottomBarContainer: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: "rgba(0,0,0,0.05)",
   },
-  goalPctText: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.bold,
-  },
-  goalTrack: {
-    height: 6,
-    borderRadius: 3,
-    overflow: "hidden",
-    marginBottom: spacing[3],
-  },
-  goalFill: {
-    height: "100%",
-    borderRadius: 3,
-  },
-  goalBottomRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  remainingText: {
-    fontSize: fontSize.xs,
-  },
-  addFundsBtn: {
+  bottomNewGoalBtn: {
+    height: 48,
+    borderRadius: radius.lg,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: spacing[3],
-    paddingVertical: spacing[1],
-    borderRadius: radius.full,
+    justifyContent: "center",
+    gap: spacing[2],
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  addFundsBtnText: {
-    fontSize: fontSize.xs,
+  bottomNewGoalBtnText: {
+    fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,
   },
   modalOverlay: {
@@ -1269,6 +1266,16 @@ const styles = StyleSheet.create({
     padding: spacing[3],
     fontSize: fontSize.base,
   },
+  targetDateSelector: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: spacing[3],
+  },
+  targetDateText: {
+    fontSize: fontSize.base,
+  },
   colorRow: {
     flexDirection: "row",
     gap: spacing[3],
@@ -1295,6 +1302,20 @@ const styles = StyleSheet.create({
     marginTop: spacing[4],
   },
   primarySubmitBtnText: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.semibold,
+  },
+  deleteGoalBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    marginTop: spacing[3],
+  },
+  deleteGoalBtnText: {
     fontSize: fontSize.base,
     fontWeight: fontWeight.semibold,
   },

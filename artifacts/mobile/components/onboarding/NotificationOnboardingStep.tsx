@@ -11,6 +11,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { spacing, radius, fontWeight } from "@/constants/tokens";
 import { MascotGuide } from "@/components/MascotGuide";
+import { AnimatedOnboardingHeadline } from "@/components/onboarding/AnimatedOnboardingHeadline";
 import { useColors } from "@/hooks/useColors";
 import { requestNotificationPermission } from "@/services/notifications/notificationService";
 import {
@@ -23,6 +24,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get("window");
 interface NotificationOnboardingStepProps {
   onContinue: () => void;
   onSkip: () => void;
+  active?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ interface NotificationOnboardingStepProps {
 export function NotificationOnboardingStep({
   onContinue,
   onSkip,
+  active = true,
 }: NotificationOnboardingStepProps) {
   const [requesting, setRequesting] = useState(false);
   const colors = useColors();
@@ -275,22 +278,19 @@ export function NotificationOnboardingStep({
 
       {/* Typography Zone */}
       <View style={styles.textZone}>
-        <Text
+        <AnimatedOnboardingHeadline
+          text="Stay on top of your money."
+          description="Get budget alerts and daily spending summaries so nothing slips by."
           style={[
             styles.titleText,
             { color: isDark ? "#FFFFFF" : "#0E1633" },
           ]}
-        >
-          Stay on top of your money.
-        </Text>
-        <Text
-          style={[
+          descriptionStyle={[
             styles.subtitleText,
             { color: isDark ? "#9AA5A0" : "#5B6575" },
           ]}
-        >
-          Get budget alerts and daily spending summaries so nothing slips by.
-        </Text>
+          active={active}
+        />
       </View>
 
       {/* Bottom CTA Zone */}
@@ -520,32 +520,40 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   textZone: {
-    paddingHorizontal: spacing[2],
-    marginTop: spacing[3],
-    marginBottom: spacing[2],
+    alignItems: "center",
+    paddingHorizontal: spacing[3],
+    marginVertical: spacing[2],
   },
   titleText: {
-    fontSize: 32,
-    fontWeight: fontWeight.bold,
-    letterSpacing: -0.6,
-    lineHeight: 38,
+    fontSize: 28,
+    fontWeight: "800",
+    textAlign: "center",
+    letterSpacing: -0.5,
+    lineHeight: 34,
     marginBottom: spacing[2],
   },
   subtitleText: {
-    fontSize: 16,
-    lineHeight: 23,
-    fontWeight: fontWeight.normal,
+    fontSize: 14.5,
+    lineHeight: 21,
+    textAlign: "center",
+    maxWidth: 320,
+    alignSelf: "center",
   },
   bottomCtaZone: {
-    paddingTop: spacing[2],
+    width: "100%",
+    maxWidth: 340,
+    alignSelf: "center",
     alignItems: "center",
+    gap: spacing[2],
+    paddingBottom: spacing[1],
   },
   primaryCtaPill: {
-    height: 56,
-    width: "100%",
-    borderRadius: radius.full,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    height: 52,
+    width: "100%",
+    borderRadius: radius.full,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
@@ -553,17 +561,18 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   primaryCtaText: {
-    fontSize: 16,
-    fontWeight: fontWeight.bold,
-    letterSpacing: 0.2,
+    fontSize: 15.5,
+    fontWeight: "800",
+    letterSpacing: -0.2,
   },
   secondaryActionBtn: {
-    paddingVertical: 14,
+    paddingVertical: spacing[1],
+    paddingHorizontal: spacing[4],
     alignItems: "center",
     justifyContent: "center",
   },
   secondaryActionText: {
-    fontSize: 15,
-    fontWeight: fontWeight.medium,
+    fontSize: 13.5,
+    fontWeight: fontWeight.semibold,
   },
 });

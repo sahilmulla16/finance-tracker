@@ -1,6 +1,11 @@
-import { Transaction, Category, Account, UserSettings } from '@/context/FinanceContext';
+import { Transaction, Category, Account, UserSettings, SavingsGoal } from '@/context/FinanceContext';
+import type { RecurringPayment } from '@/utils/recurringPayments';
+import type { ConversationContext } from './nluEngine';
+import type { ZenoLocalMemory } from './aiMemory';
+import { routeZeno2Query } from './zenoIntelligenceRouter';
 import { currencySymbol } from '@/utils/format';
 import { FinancialAggregates } from './financialDataAggregator';
+import { computeMoneyArchitectInitialState } from './moneyArchitectEngine';
 import {
   AIStructuredResponse,
   AIStructuredCard,
@@ -13,6 +18,7 @@ import {
   AIAffordabilityData,
   AIAccountBalanceData,
   AIAccountItem,
+  AIMoneyArchitectCardData,
 } from './aiTypes';
 
 export interface LocalZenoContext {
@@ -22,6 +28,11 @@ export interface LocalZenoContext {
   settings: UserSettings;
   aggregates: FinancialAggregates;
   monthlyBudget?: number;
+  savingsGoals?: SavingsGoal[];
+  recurringPayments?: RecurringPayment[];
+  conversationContext?: ConversationContext;
+  memory?: ZenoLocalMemory;
+  balancesUnlocked?: boolean;
 }
 
 /**
@@ -408,10 +419,64 @@ export function processLocalZenoQuery(
   rawQuery: string,
   context: LocalZenoContext,
 ): AIStructuredResponse {
+  // ── Zeno AI 2.0 Intelligence Router (NLU, Context, Privacy, Predictive & Feature Advisors) ──
+  const zeno2Response = routeZeno2Query(rawQuery, context);
+  if (zeno2Response && !zeno2Response.updatedContext?.lastUnresolvedQuery) {
+    return zeno2Response;
+  }
+
   const query = rawQuery.trim();
   const qLower = query.toLowerCase();
   const { transactions, categories, accounts, aggregates, monthlyBudget = 0 } = context;
   const sym = aggregates.currencySym;
+
+  // ── 0. MONEY ARCHITECT INTENT ────────────────────────────────────────────────
+  if (
+    qLower.includes('money architect') ||
+    qLower.includes('money architecture') ||
+    qLower.includes('financial architecture') ||
+    qLower.includes('build my money architecture') ||
+    qLower.includes('launch money architect') ||
+    qLower.includes('four pillars') ||
+    qLower.includes('4 pillars')
+  ) {
+    const architectState = computeMoneyArchitectInitialState(
+      transactions,
+      categories,
+      accounts,
+      context.settings,
+      aggregates,
+      monthlyBudget,
+    );
+
+    const { burn, runway, build, play } = architectState;
+    const essentialRatio = burn.totalMonthlyBurn > 0
+      ? Math.round((burn.essentialTotal / burn.totalMonthlyBurn) * 100)
+      : 0;
+
+    const card: AIMoneyArchitectCardData = {
+      type: 'money_architect',
+      title: 'Money Architect',
+      subtitle: 'Your 4-Pillar Financial Operating System',
+      burnAmount: `${sym}${burn.totalMonthlyBurn.toLocaleString()}/mo`,
+      runwayMonths: runway.coverageMonths,
+      surplusAmount: `${sym}${build.monthlySurplus.toLocaleString()}/mo`,
+      playAmount: `${sym}${play.playAllowance.toLocaleString()}/mo`,
+      statusText: `${runway.coverageMonths >= 6 ? '🛡️ Safe Runway' : '⏳ Building Cushion'} • ${build.savingsRate}% Wealth Gap • ${essentialRatio}% Essential`,
+      isCompleted: false,
+    };
+
+    return {
+      text: "Hey! Let's understand how your money is working for you.\n\nI've analyzed your spending and cash flow across the 4 financial pillars: **Burn**, **Runway**, **Build**, and **Play**. Let's explore them together and build a money system that actually works for you.",
+      cards: [card],
+      followUps: [
+        { label: '🚀 Launch Money Architect', query: 'Launch Money Architect' },
+        { label: 'How healthy is my budget?', query: 'How healthy is my budget?' },
+        { label: 'Which category has savings opportunity?', query: 'Which category has the biggest opportunity for savings?' },
+      ],
+      mascotReaction: 'SUCCESS',
+    };
+  }
 
   // ── 1. AFFORDABILITY CHECK ──────────────────────────────────────────────────
   if (
@@ -474,7 +539,7 @@ export function processLocalZenoQuery(
           { label: 'Check my budget', query: 'How healthy is my budget?' },
           { label: 'Where is my money going?', query: 'Where am I spending the most?' },
         ],
-        mascotReaction: status === 'SAFE' ? 'SUCCESS' : status === 'CAUTION' ? 'WARNING' : 'ERROR',
+        mascotReaction: status === 'SAFE' ? 'SUCCESS' : status === 'CAUTION' ? 'WARNING' : 'NO_MONEY',
       };
     }
   }
@@ -624,7 +689,7 @@ export function processLocalZenoQuery(
         { label: 'How healthy is my budget?', query: 'How healthy is my budget?' },
         { label: 'Which category has savings opportunity?', query: 'Which category has the biggest opportunity for savings?' },
       ],
-      mascotReaction: isOver ? 'WARNING' : 'SUCCESS',
+      mascotReaction: isOver ? 'NO_MONEY' : 'SUCCESS',
     };
   }
 
@@ -662,7 +727,7 @@ export function processLocalZenoQuery(
         { label: 'Projected month-end spend', query: 'If I continue spending like this, how much will I spend by month-end?' },
         { label: 'Which category has savings opportunity?', query: 'Which category has the biggest opportunity for savings?' },
       ],
-      mascotReaction: safeDailyLimit > 0 ? 'SUCCESS' : 'WARNING',
+      mascotReaction: safeDailyLimit > 0 ? 'SUCCESS' : 'NO_MONEY',
     };
   }
 
@@ -708,7 +773,7 @@ export function processLocalZenoQuery(
         { label: 'Projected month-end spend', query: 'If I continue spending like this, how much will I spend by month-end?' },
         { label: 'Where is my money going?', query: 'Where am I spending the most?' },
       ],
-      mascotReaction: leftToday > 0 ? 'SUCCESS' : 'WARNING',
+      mascotReaction: leftToday > 0 ? 'SUCCESS' : 'NO_MONEY',
     };
   }
 
@@ -759,7 +824,12 @@ export function processLocalZenoQuery(
     qLower.includes('where can i save') ||
     qLower.includes('cut back') ||
     qLower.includes('reduce spending') ||
-    qLower.includes('save more money')
+    qLower.includes('save more money') ||
+    qLower.includes('how can i save more') ||
+    qLower.includes('how do i save more') ||
+    qLower.includes('how to save more') ||
+    qLower.includes('how can i save') ||
+    qLower.includes('how do i save')
   ) {
     const discretionaryKeywords = [
       'food', 'dining', 'eating', 'shopping', 'entertainment', 'coffee',
@@ -944,7 +1014,7 @@ export function processLocalZenoQuery(
         { label: 'Compare with last month', query: 'Compare my spending to last month' },
         { label: 'Show biggest expenses', query: 'Show my biggest expenses' },
       ],
-      mascotReaction: aggregates.budgetPaceStatus === 'over_budget' ? 'WARNING' : 'SUCCESS',
+      mascotReaction: aggregates.budgetPaceStatus === 'over_budget' ? 'NO_MONEY' : 'SUCCESS',
     };
   }
 
@@ -991,12 +1061,17 @@ export function processLocalZenoQuery(
   // ── 4. CATEGORY BREAKDOWN / "WHERE DID I SPEND THE MOST" ────────────────────
   if (
     qLower.includes('where did i spend') ||
-    qLower.includes('where is my money going') ||
     qLower.includes('category breakdown') ||
     qLower.includes('top category') ||
     qLower.includes('top categories') ||
     qLower.includes('cost me the most') ||
-    qLower.includes('spending breakdown')
+    qLower.includes('spending breakdown') ||
+    qLower.includes('where is my money going') ||
+    qLower.includes("where's my money going") ||
+    qLower.includes('spending insights') ||
+    qLower.includes('spending insight') ||
+    qLower.includes('where am i spending') ||
+    qLower.includes('view spending')
   ) {
     if (aggregates.categoryBreakdown.length === 0) {
       return {
@@ -1180,36 +1255,16 @@ export function processLocalZenoQuery(
           { label: 'Projected month-end spend', query: 'If I continue spending like this, how much will I spend by month-end?' },
           { label: 'Which category has savings opportunity?', query: 'Which category has the biggest opportunity for savings?' },
         ],
-        mascotReaction: paceStatus === 'on_track' ? 'SUCCESS' : 'WARNING',
+        mascotReaction: paceStatus === 'on_track' ? 'SUCCESS' : paceStatus === 'over_budget' ? 'NO_MONEY' : 'WARNING',
       };
     } else {
-      // Benchmark guidance when no explicit budget configured
-      const benchmark = aggregates.currentMonthIncome > 0
-        ? Math.round(aggregates.currentMonthIncome * 0.8)
-        : Math.round(aggregates.currentMonthExpense * 1.25);
-
-      const remaining = Math.max(0, benchmark - aggregates.currentMonthExpense);
-      const pct = benchmark > 0 ? Math.min(100, Math.round((aggregates.currentMonthExpense / benchmark) * 100)) : 100;
-
-      const card: AIBudgetHealthData = {
-        type: 'budget_health',
-        title: 'Monthly Budget Health',
-        totalBudget: benchmark > 0 ? `Target: ~${sym}${benchmark.toLocaleString()}` : 'Uncapped',
-        spentAmount: `${sym}${aggregates.currentMonthExpense.toLocaleString()}`,
-        remainingAmount: `${sym}${remaining.toLocaleString()}`,
-        percentageUsed: pct,
-        daysRemainingInMonth: aggregates.daysRemaining,
-        paceStatus: 'caution',
-        verdict: `You haven't set a monthly budget in Zeno. Set one in the Budgets tab to unlock automated burn-rate alerts!`,
-      };
-
       return {
-        text: `You haven't set a monthly budget cap yet. You have spent **${sym}${aggregates.currentMonthExpense.toLocaleString()}** so far in ${aggregates.currentMonthName}. Tap the **Budgets** tab to set your monthly limit!`,
-        cards: [card],
+        text: `You haven't set a monthly budget cap yet. You have recorded **${sym}${aggregates.currentMonthExpense.toLocaleString()}** in expenses so far in ${aggregates.currentMonthName}.`,
+        actions: [{ label: 'Set Monthly Budget', route: '/(tabs)/budgets' }],
         followUps: [
           { label: 'How much did I spend this month?', query: 'How much did I spend this month?' },
           { label: 'Where is my money going?', query: 'Where am I spending the most?' },
-          { label: 'If I continue spending like this', query: 'If I continue spending like this, how much will I spend by month-end?' },
+          { label: 'Which expenses should I review?', query: 'Which expenses should I review?' },
         ],
         mascotReaction: 'IDLE',
       };
@@ -1364,7 +1419,12 @@ export function processLocalZenoQuery(
     qLower.includes('salary') ||
     qLower.includes('saved') ||
     qLower.includes('savings') ||
-    qLower.includes('cash flow')
+    qLower.includes('cash flow') ||
+    qLower.includes('losing money') ||
+    qLower.includes('spending more than') ||
+    qLower.includes('spending more than gaining') ||
+    qLower.includes('spending more than i earn') ||
+    qLower.includes('am i losing money')
   ) {
     const income = aggregates.currentMonthIncome;
     const expense = aggregates.currentMonthExpense;
@@ -1373,7 +1433,7 @@ export function processLocalZenoQuery(
 
     const statCard: AIStatCardData = {
       type: 'stat',
-      title: 'Net Cash Flow',
+      title: savings >= 0 ? 'Positive Cash Flow' : 'Monthly Deficit',
       value: `${savings >= 0 ? '+' : '-'}${sym}${Math.abs(savings).toLocaleString()}`,
       subtitle: `Income: ${sym}${income.toLocaleString()} • Spent: ${sym}${expense.toLocaleString()}`,
       trend: savings >= 0 ? 'up' : 'down',
@@ -1382,13 +1442,15 @@ export function processLocalZenoQuery(
     };
 
     return {
-      text: savings >= 0
-        ? `You have saved ${sym}${savings.toLocaleString()} this month (${savingsRate}% savings rate).`
-        : `Your expenses exceeded your income by ${sym}${Math.abs(savings).toLocaleString()} this month.`,
+      text:
+        savings >= 0
+          ? `You're in positive cash flow! You have saved **${sym}${savings.toLocaleString()}** this month (${savingsRate}% savings rate), gaining more than you spend.`
+          : `⚠️ **You are currently losing money this month.** Your spending (${sym}${expense.toLocaleString()}) exceeds your income (${sym}${income.toLocaleString()}) by **${sym}${Math.abs(savings).toLocaleString()}**. Check your discretionary categories below to save more and restore a healthy surplus.`,
       cards: [statCard],
       followUps: [
+        { label: 'Which category has savings opportunity?', query: 'Which category has the biggest opportunity for savings?' },
         { label: 'Where is my money going?', query: 'Where am I spending the most?' },
-        { label: 'Compare with last month', query: 'Compare my spending to last month' },
+        { label: 'Check budget status', query: 'How is my budget doing?' },
       ],
       mascotReaction: savings >= 0 ? 'SUCCESS' : 'WARNING',
     };
@@ -1527,6 +1589,54 @@ export function processLocalZenoQuery(
     };
   }
 
+  // ── 11.5. MICRO SPENDS & SMALL EXPENSES ────────────────────────────────────
+  if (
+    qLower.includes('micro') ||
+    qLower.includes('small expense') ||
+    qLower.includes('small spend') ||
+    qLower.includes('snacks') ||
+    qLower.includes('chai')
+  ) {
+    const smallTxs = transactions
+      .filter((t) => (t.type === 'EXPENSE' || !t.type) && Number(t.amount) >= 10 && Number(t.amount) <= 250)
+      .sort((a, b) => {
+        const timeA = new Date(a.date || a.createdAt || 0).getTime();
+        const timeB = new Date(b.date || b.createdAt || 0).getTime();
+        return timeB - timeA;
+      })
+      .slice(0, 8);
+
+    const totalMicro = smallTxs.reduce((sum, t) => sum + Number(t.amount), 0);
+
+    const card: AITransactionListData = {
+      type: 'transaction_list',
+      title: 'Micro Spends & Small Expenses',
+      subtitle: `${smallTxs.length} small spends totaling ${sym}${totalMicro.toLocaleString()}`,
+      filterType: 'ALL',
+      transactions: smallTxs.map((t) => ({
+        id: t.id,
+        description: t.description || 'Small expense',
+        amount: `-${sym}${Number(t.amount).toLocaleString()}`,
+        date: t.date || (t.createdAt ? t.createdAt.split('T')[0] : 'Recent'),
+        category: t.category || 'Food & Drinks',
+        type: 'EXPENSE',
+      })),
+    };
+
+    return {
+      text: smallTxs.length > 0
+        ? `Here are your recent micro-spends between ₹10 and ₹250. Small recurring expenses like chai, snacks, and quick deliveries often add up secretly:`
+        : `Great news! You have no recent micro-spends between ₹10 and ₹250. Your daily small leakages are well under control!`,
+      cards: smallTxs.length > 0 ? [card] : [],
+      followUps: [
+        { label: 'Where is my money going?', query: 'Where am I spending the most?' },
+        { label: 'How much did I spend this month?', query: 'How much did I spend this month?' },
+        { label: 'Check my budget', query: 'How healthy is my budget?' },
+      ],
+      mascotReaction: smallTxs.length > 0 ? 'WARNING' : 'SUCCESS',
+    };
+  }
+
   // ── 12. RECENT TRANSACTIONS ─────────────────────────────────────────────────
   if (
     qLower.includes('recent') ||
@@ -1590,18 +1700,8 @@ export function processLocalZenoQuery(
   }
 
   // ── 13. GRACEFUL FINANCIAL GUIDANCE (Unknown query fallback) ────────────────
-  const topCat = aggregates.categoryBreakdown[0];
-  const statCard: AIStatCardData = {
-    type: 'stat',
-    title: `${aggregates.currentMonthName} Summary`,
-    value: `${sym}${aggregates.currentMonthExpense.toLocaleString()}`,
-    subtitle: topCat ? `Top: ${topCat.name} (${sym}${topCat.amount.toLocaleString()})` : 'Total spending',
-    tag: 'Overview',
-  };
-
   return {
-    text: `Here is your current spending summary. Try asking a specific question below:`,
-    cards: [statCard],
+    text: "I'm here to help you understand your finances. You can ask me about your expenses, savings, subscriptions or budgets.",
     followUps: [
       { label: 'How much did I spend this month?', query: 'How much did I spend this month?' },
       { label: 'Where is my money going?', query: 'Where am I spending the most?' },
