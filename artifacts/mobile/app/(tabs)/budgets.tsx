@@ -1,7 +1,8 @@
 import { Feather } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  InteractionManager,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,6 +18,7 @@ import Svg, { Circle } from "react-native-svg";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFinance } from "@/context/FinanceContext";
+import { useWalkthrough } from "@/context/WalkthroughContext";
 import { useColors } from "@/hooks/useColors";
 import { money, isTxInMonth } from "@/utils/format";
 import { spacing, radius, fontSize, fontWeight } from "@/constants/tokens";
@@ -26,10 +28,8 @@ import {
   SegmentedCategoryRing,
   CategorySegmentData,
 } from "@/components/SegmentedCategoryRing";
-import {
-  CategoryBudgetModal,
-  CategoryBudgets,
-} from "@/components/CategoryBudgetModal";
+import type { CategoryBudgets } from "@/components/CategoryBudgetModal";
+import { SingleCategoryBudgetModal } from "@/components/SingleCategoryBudgetModal";
 import { BudgetsScreenSkeleton } from "@/components/skeletons";
 
 const BUDGET_STORAGE_KEY = "@pocketflow/monthly_budget";
@@ -127,7 +127,12 @@ export default function InsightsScreen() {
     string | null
   >(null);
   const [categoryBudgets, setCategoryBudgets] = useState<CategoryBudgets>({});
-  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
+  const [editingCategoryTarget, setEditingCategoryTarget] = useState<{
+    name: string;
+    iconName?: string;
+    spent: number;
+    effectiveBudget: number;
+  } | null>(null);
 
   // Load custom monthly budget and category budgets from storage on first open
   useEffect(() => {
@@ -182,6 +187,29 @@ export default function InsightsScreen() {
       isMounted = false;
     };
   }, []);
+
+  const { setBudgetsScreenReady } = useWalkthrough();
+  const [budgetsFocused, setBudgetsFocused] = useState(false);
+  const [budgetsLaidOut, setBudgetsLaidOut] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (active) setBudgetsFocused(true);
+      });
+      return () => {
+        active = false;
+        task.cancel();
+        setBudgetsFocused(false);
+        setBudgetsScreenReady(false);
+      };
+    }, [setBudgetsScreenReady]),
+  );
+
+  useEffect(() => {
+    setBudgetsScreenReady(budgetsFocused && budgetsLaidOut);
+  }, [budgetsFocused, budgetsLaidOut, setBudgetsScreenReady]);
 
   const monthNames = [
     "January",
@@ -306,6 +334,32 @@ export default function InsightsScreen() {
       });
   }, [monthExpenses, categories, categoryBudgets, totalExpense]);
 
+  // Reload category budgets whenever screen regains focus (e.g. returning from /manage-budgets)
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void (async () => {
+        try {
+          const savedCategoryBudgets = await AsyncStorage.getItem(
+            CATEGORY_BUDGETS_STORAGE_KEY,
+          );
+          if (!active) return;
+          if (savedCategoryBudgets) {
+            const parsed = JSON.parse(savedCategoryBudgets);
+            if (parsed && typeof parsed === "object") {
+              setCategoryBudgets(parsed);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
   // Dynamic category budget resolver with intelligent fallback
   const getCategoryBudget = useCallback(
     (categoryName: string) => {
@@ -337,11 +391,11 @@ export default function InsightsScreen() {
 
   // Save updated category budgets to storage
   const handleSaveCategoryBudgets = async (newBudgets: CategoryBudgets) => {
-    setCategoryBudgets(newBudgets);
     await AsyncStorage.setItem(
       CATEGORY_BUDGETS_STORAGE_KEY,
       JSON.stringify(newBudgets),
     );
+    setCategoryBudgets(newBudgets);
     void haptics.success();
   };
 
@@ -444,6 +498,7 @@ export default function InsightsScreen() {
 
   return (
     <ScrollView
+      onLayout={() => setBudgetsLaidOut(true)}
       style={[styles.screen, { backgroundColor: colors.canvas }]}
       contentContainerStyle={{
         paddingTop: insets.top + spacing[5],
@@ -472,7 +527,10 @@ export default function InsightsScreen() {
           <Pressable
             onPress={() => {
               void haptics.selection();
-              setCategoryModalVisible(true);
+              router.push({
+                pathname: "/manage-budgets",
+                params: { month: String(selMonth), year: String(selYear) },
+              } as never);
             }}
             style={[
               styles.headerBtn,
@@ -879,7 +937,10 @@ export default function InsightsScreen() {
             <Pressable
               onPress={() => {
                 void haptics.selection();
-                setCategoryModalVisible(true);
+                router.push({
+                  pathname: "/manage-budgets",
+                  params: { month: String(selMonth), year: String(selYear) },
+                } as never);
               }}
               style={[
                 styles.adjustCategoryLimitBtn,
@@ -1038,6 +1099,15 @@ export default function InsightsScreen() {
                   iconName={item.category?.icon || item.name}
                   isGoal={false}
                   currency={settings.currency}
+                  onEditPress={() => {
+                    void haptics.selection();
+                    setEditingCategoryTarget({
+                      name: item.category?.name || item.name,
+                      iconName: item.category?.icon || item.name,
+                      spent: item.amount,
+                      effectiveBudget: catBudget,
+                    });
+                  }}
                   onPress={() => {
                     void haptics.selection();
                     router.push({
@@ -1190,6 +1260,8 @@ export default function InsightsScreen() {
       <Modal
         visible={budgetModalVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setBudgetModalVisible(false)}
       >
@@ -1273,17 +1345,22 @@ export default function InsightsScreen() {
         </View>
       </Modal>
 
-      {/* Advanced Control - Per Category Budgets Modal */}
-      <CategoryBudgetModal
-        visible={categoryModalVisible}
-        onClose={() => setCategoryModalVisible(false)}
-        onSave={handleSaveCategoryBudgets}
-        initialBudgets={categoryBudgets}
-        categories={categories}
-        totalMonthlyBudget={totalBudget}
-        currency={settings.currency}
-        categoryExpenses={categoryExpensesMap}
-      />
+      {/* Individual Category Budget Centered Editor */}
+      {editingCategoryTarget && (
+        <SingleCategoryBudgetModal
+          visible={Boolean(editingCategoryTarget)}
+          categoryName={editingCategoryTarget.name}
+          iconName={editingCategoryTarget.iconName}
+          monthLabel={monthNames[selMonth]}
+          spentAmount={editingCategoryTarget.spent}
+          effectiveBudget={editingCategoryTarget.effectiveBudget}
+          initialBudgets={categoryBudgets}
+          totalMonthlyBudget={totalBudget}
+          currency={settings.currency}
+          onClose={() => setEditingCategoryTarget(null)}
+          onSave={handleSaveCategoryBudgets}
+        />
+      )}
     </ScrollView>
   );
 }

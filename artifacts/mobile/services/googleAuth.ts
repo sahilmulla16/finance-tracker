@@ -1,148 +1,214 @@
-﻿import * as WebBrowser from "expo-web-browser";
-import * as AuthSession from "expo-auth-session";
-import { GoogleUserProfile } from "@/types/auth";
+import { GoogleUserProfile } from "../types/auth";
 
-WebBrowser.maybeCompleteAuthSession();
+let Constants: any = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  Constants = require("expo-constants").default || require("expo-constants");
+} catch {
+  Constants = null;
+}
 
-// Google OAuth Discovery Document
-const discovery: AuthSession.DiscoveryDocument = {
-  authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
-  tokenEndpoint: "https://oauth2.googleapis.com/token",
-  revocationEndpoint: "https://oauth2.googleapis.com/revoke",
-  userInfoEndpoint: "https://www.googleapis.com/userinfo/v2/me",
-};
+type GoogleSigninModule = typeof import("@react-native-google-signin/google-signin");
 
-// Client IDs can be supplied via environment or Google Cloud Console
-export const GOOGLE_CONFIG = {
-  webClientId:
-    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "",
-  androidClientId:
-    process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || "",
-  scopes: ["openid", "profile", "email"],
-};
+let googleSigninLib: GoogleSigninModule | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  googleSigninLib = require("@react-native-google-signin/google-signin");
+} catch {
+  googleSigninLib = null;
+}
 
-export type GoogleSignInResult =
-  | { type: "success"; profile: GoogleUserProfile; idToken?: string }
-  | { type: "cancel" }
-  | { type: "requires_modal" }
-  | { type: "error"; message: string };
+export const GOOGLE_SCOPES = ["openid", "profile", "email"] as const;
 
-export function isGoogleOAuthConfigured(): boolean {
+export function getGoogleWebClientId(): string {
+  const fromEnv = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "";
+  const fromExtra = Constants?.expoConfig?.extra?.googleWebClientId || "";
+  return (fromEnv || fromExtra).trim();
+}
+
+export function isGoogleSignInConfigured(): boolean {
+  const webClientId = getGoogleWebClientId();
   return (
-    !!GOOGLE_CONFIG.androidClientId ||
-    (!!GOOGLE_CONFIG.webClientId &&
-      !GOOGLE_CONFIG.webClientId.includes("pocketflow-google-client-id"))
+    Boolean(webClientId) &&
+    !webClientId.includes("your-google-web-client-id") &&
+    !webClientId.includes("pocketflow-google-client-id") &&
+    webClientId.endsWith(".apps.googleusercontent.com")
   );
 }
 
+let configuredClientId: string | null = null;
+
 /**
- * Initiates native browser Google OpenID Connect authentication.
- * If credentials are not configured in environment, signals the UI
- * to present the Google account picker sheet.
+ * Idempotently configures @react-native-google-signin/google-signin.
+ * Never logs or exposes any client secret (Web Client ID is public).
  */
-export async function promptGoogleSignInAsync(): Promise<GoogleSignInResult> {
+export function configureGoogleSignIn(): boolean {
+  const webClientId = getGoogleWebClientId();
+  if (!isGoogleSignInConfigured()) {
+    return false;
+  }
+  if (!googleSigninLib?.GoogleSignin) {
+    return false;
+  }
+  if (configuredClientId === webClientId) {
+    return true;
+  }
+
+  googleSigninLib.GoogleSignin.configure({
+    webClientId,
+    scopes: [...GOOGLE_SCOPES],
+    offlineAccess: false,
+  });
+  configuredClientId = webClientId;
+  return true;
+}
+
+export type NativeGoogleSignInResult =
+  | {
+      type: "success";
+      idToken: string;
+      profile: GoogleUserProfile;
+    }
+  | { type: "cancel" }
+  | { type: "not_configured"; message: string }
+  | { type: "error"; message: string };
+
+/**
+ * Launches the native Android Google account picker and returns a verified ID token
+ * for Supabase `signInWithIdToken({ provider: 'google', token })`.
+ */
+export async function signInWithGoogleNative(): Promise<NativeGoogleSignInResult> {
+  if (!isGoogleSignInConfigured()) {
+    return {
+      type: "not_configured",
+      message:
+        "Google Sign-In is not configured yet. Please continue with Email instead.",
+    };
+  }
+
+  if (!googleSigninLib?.GoogleSignin) {
+    return {
+      type: "error",
+      message:
+        "Google Sign-In requires a native Android build. Please continue with Email.",
+    };
+  }
+
+  if (!configureGoogleSignIn()) {
+    return {
+      type: "not_configured",
+      message:
+        "Google Sign-In is unavailable right now. Please continue with Email.",
+    };
+  }
+
+  const {
+    GoogleSignin,
+    isSuccessResponse,
+    isCancelledResponse,
+    isErrorWithCode,
+    statusCodes,
+  } = googleSigninLib;
+
   try {
-    if (!isGoogleOAuthConfigured()) {
-      // Direct the caller to show the custom Google account selection modal
-      return { type: "requires_modal" };
-    }
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const response = await GoogleSignin.signIn();
 
-    const redirectUri = AuthSession.makeRedirectUri({
-      scheme: process.env.EXPO_PUBLIC_AUTH_SCHEME || "mobile",
-      path: "auth",
-    });
-
-    // Modern RFC 7636 OAuth 2.0 Authorization Code Flow with PKCE
-    const request = new AuthSession.AuthRequest({
-      clientId: GOOGLE_CONFIG.androidClientId || GOOGLE_CONFIG.webClientId,
-      scopes: GOOGLE_CONFIG.scopes,
-      responseType: AuthSession.ResponseType.Code,
-      usePKCE: true,
-      redirectUri,
-      prompt: AuthSession.Prompt.SelectAccount,
-      extraParams: {
-        prompt: "select_account",
-        access_type: "offline",
-      },
-    });
-
-    const result = await request.promptAsync(discovery);
-
-    let accessToken: string | undefined = undefined;
-    let idToken: string | undefined = undefined;
-
-    if (result.type === "success") {
-      if (result.params?.code) {
-        // Exchange authorization code for tokens securely using PKCE code_verifier
-        const tokenResponse = await AuthSession.exchangeCodeAsync(
-          {
-            clientId: GOOGLE_CONFIG.androidClientId || GOOGLE_CONFIG.webClientId,
-            code: result.params.code,
-            extraParams: {
-              code_verifier: request.codeVerifier || "",
-            },
-            redirectUri,
-          },
-          discovery,
-        );
-        accessToken = tokenResponse.accessToken;
-        idToken = tokenResponse.idToken;
-      } else if (result.authentication?.accessToken) {
-        // Fallback for direct token response
-        accessToken = result.authentication.accessToken;
-        idToken = result.authentication.idToken;
-      }
-    }
-
-    if (accessToken) {
-      // Fetch public profile info directly from Google UserInfo endpoint
-      const userInfoResponse = await fetch(
-        "https://www.googleapis.com/userinfo/v2/me",
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        },
-      );
-
-      if (!userInfoResponse.ok) {
-        throw new Error("Failed to fetch Google user profile.");
-      }
-
-      const userData = await userInfoResponse.json();
-
-      return {
-        type: "success",
-        profile: {
-          id: userData.id || userData.sub,
-          email: userData.email,
-          name:
-            userData.name ||
-            `${userData.given_name || ""} ${userData.family_name || ""}`.trim(),
-          givenName: userData.given_name,
-          familyName: userData.family_name,
-          picture: userData.picture,
-        },
-        idToken,
-      };
-    }
-
-    if (result.type === "cancel" || result.type === "dismiss") {
+    if (isCancelledResponse(response)) {
       return { type: "cancel" };
     }
 
+    if (!isSuccessResponse(response)) {
+      return { type: "cancel" };
+    }
+
+    const idToken = response.data.idToken;
+    if (!idToken) {
+      return {
+        type: "error",
+        message:
+          "Google did not return an identity token. Verify your Web Client ID and SHA-1 configuration.",
+      };
+    }
+
+    const user = response.data.user;
+    return {
+      type: "success",
+      idToken,
+      profile: {
+        id: user.id,
+        email: user.email,
+        name: user.name || user.givenName || user.email.split("@")[0] || "Zeno User",
+        givenName: user.givenName || undefined,
+        familyName: user.familyName || undefined,
+        picture: user.photo || undefined,
+      },
+    };
+  } catch (err: unknown) {
+    if (isErrorWithCode(err)) {
+      if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+        return { type: "cancel" };
+      }
+      if (err.code === statusCodes.IN_PROGRESS) {
+        return {
+          type: "error",
+          message: "Google Sign-In is already in progress.",
+        };
+      }
+      if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+        return {
+          type: "error",
+          message:
+            "Google Play Services is unavailable or outdated on this device. Please update it or continue with Email.",
+        };
+      }
+      if (err.code === "DEVELOPER_ERROR" || err.code === "10") {
+        return {
+          type: "error",
+          message:
+            "Google Sign-In is not authorized for this app signature yet. Please continue with Email.",
+        };
+      }
+      if (err.code === "NETWORK_ERROR" || err.code === "7") {
+        return {
+          type: "error",
+          message:
+            "Unable to reach Google right now. Check your connection and try again.",
+        };
+      }
+    }
+
+    const msg =
+      err && typeof err === "object" && "message" in err
+        ? String((err as { message?: unknown }).message || "").toLowerCase()
+        : "";
+    if (msg.includes("cancel")) {
+      return { type: "cancel" };
+    }
+    if (msg.includes("network") || msg.includes("internet") || msg.includes("timeout")) {
+      return {
+        type: "error",
+        message:
+          "Unable to connect. Please check your internet connection and try again.",
+      };
+    }
+
     return {
       type: "error",
-      message:
-        result.type === "error"
-          ? result.error?.message || "Authentication error"
-          : "Sign in not completed",
+      message: "Couldn't complete Google Sign-In. Please try again or use Email.",
     };
-  } catch (error: any) {
-    return {
-      type: "error",
-      message:
-        error?.message || "An unexpected error occurred during Google Sign-In.",
-    };
+  }
+}
+
+/**
+ * Signs out of the native Google session cleanly so the user can pick another account later.
+ */
+export async function signOutGoogleNative(): Promise<void> {
+  try {
+    if (googleSigninLib?.GoogleSignin && isGoogleSignInConfigured()) {
+      await googleSigninLib.GoogleSignin.signOut();
+    }
+  } catch {
+    // Ignore if user was not signed in with Google
   }
 }

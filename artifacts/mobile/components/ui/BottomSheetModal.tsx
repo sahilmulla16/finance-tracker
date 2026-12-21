@@ -282,7 +282,7 @@ export function BottomSheetModal({
   const Container = avoidKeyboard ? KeyboardAvoidingView : View;
   const containerProps = avoidKeyboard
     ? {
-        behavior: Platform.OS === "ios" ? ("padding" as const) : undefined,
+        behavior: Platform.OS === "ios" ? ("padding" as const) : ("height" as const),
         keyboardVerticalOffset,
       }
     : {};
@@ -293,6 +293,7 @@ export function BottomSheetModal({
       transparent
       animationType="none"
       statusBarTranslucent={statusBarTranslucent}
+      navigationBarTranslucent
       onRequestClose={handleDismiss}
       testID={testID}
     >

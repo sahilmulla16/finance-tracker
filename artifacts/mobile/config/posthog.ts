@@ -45,13 +45,9 @@ if (projectToken && host) {
       defaultOptIn: false, // Critical: Starts opted-out by default for DPDP compliance until consent is confirmed
       errorTracking: {
         autocapture: {
-          uncaughtExceptions: true,
-          unhandledRejections: true,
+          uncaughtExceptions: false,
+          unhandledRejections: false,
         },
-      },
-      logs: {
-        serviceName: "zeno-mobile",
-        environment: isDev ? "development" : "production",
       },
     });
   } catch (initErr) {
@@ -100,9 +96,12 @@ export function resetPostHog(): void {
   }
 }
 
-export function identifyPostHog(userId: string): void {
-  if (!posthog || !userId) return;
+export function identifyPostHog(userId: string, hasConsent = false): void {
+  if (!posthog || !userId || !hasConsent) return;
   try {
+    if (typeof posthog.isOptedOut === "function" && posthog.isOptedOut()) {
+      return;
+    }
     // Only pass non-PII internal distinctId. Never pass email or name.
     posthog.identify(userId);
   } catch (err) {

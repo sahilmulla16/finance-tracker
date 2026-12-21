@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import {
   Alert,
   Dimensions,
@@ -15,6 +15,7 @@ import {
   useFinance,
   type Account,
 } from "@/context/FinanceContext";
+import { useWalkthrough } from "@/context/WalkthroughContext";
 import { useColors } from "@/hooks/useColors";
 import { spacing, radius, fontWeight } from "@/constants/tokens";
 import { money } from "@/utils/format";
@@ -25,6 +26,7 @@ import {
   type InlineAccountDraft,
 } from "@/components/ui";
 import { calculateNewOpeningBalance } from "@/utils/accountCards";
+import { isCreditCardAccount } from "@/services/creditCardEngine";
 import { haptics } from "@/utils/haptics";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -43,6 +45,29 @@ export default function AccountsScreen() {
   } = useFinance();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { currentStep, setTargetRect } = useWalkthrough();
+  const newAccountBtnRef = useRef<View>(null);
+
+  const measureNewAccountBtn = useCallback(() => {
+    newAccountBtnRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        setTargetRect("newAccount", {
+          x,
+          y,
+          width,
+          height,
+          borderRadius: 16,
+        });
+      }
+    });
+  }, [setTargetRect]);
+
+  useEffect(() => {
+    if (currentStep === 1) {
+      const raf = requestAnimationFrame(measureNewAccountBtn);
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [currentStep, measureNewAccountBtn]);
 
   // Direct Inline Card Editing State for existing accounts
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
@@ -113,23 +138,18 @@ export default function AccountsScreen() {
     return { banks, cash, upi, savings, cards };
   }, [activeAccounts]);
 
-  // Start creating new account directly inline on a draft card
+  // Navigate to unified New Account editor
   const handleStartNew = () => {
     void haptics.selection();
     setEditingAccountId(null);
     setEditDraft(null);
     setEditNameError(false);
-    setNewDraft({
-      name: "",
-      displayName: "",
-      type: "BANK",
-      balanceInput: "0",
-      colorThemeIndex: activeAccounts.length % 3,
-      accountNumberLast4: "",
-      cardLast4: "",
-    });
+    setIsCreatingNew(false);
     setNewNameError(false);
-    setIsCreatingNew(true);
+    router.push({
+      pathname: "/edit-account",
+      params: { mode: "create" },
+    } as never);
   };
 
   const handleCancelNew = () => {
@@ -174,25 +194,15 @@ export default function AccountsScreen() {
     }
   };
 
-  // Start inline editing of an existing card
-  const handleStartEdit = (account: Account) => {
+  // Navigate to dedicated Edit Account page
+  const handleStartEdit = (account: Account, index: number) => {
     void haptics.selection();
     setIsCreatingNew(false);
     setNewNameError(false);
-    setEditingAccountId(account.id);
-    setEditDraft({
-      name: account.name || "",
-      displayName: account.displayName || "",
-      type: account.type || "BANK",
-      balanceInput: getAccountBalance(account.id).toString(),
-      colorThemeIndex:
-        account.colorThemeIndex !== undefined
-          ? ((account.colorThemeIndex % 3) + 3) % 3
-          : 0,
-      accountNumberLast4: account.accountNumberLast4 || "",
-      cardLast4: account.cardLast4 || "",
-    });
-    setEditNameError(false);
+    router.push({
+      pathname: "/edit-account",
+      params: { id: account.id, index: String(index) },
+    } as never);
   };
 
   const handleCancelEdit = () => {
@@ -342,6 +352,8 @@ export default function AccountsScreen() {
         </View>
 
         <Pressable
+          ref={newAccountBtnRef}
+          onLayout={measureNewAccountBtn}
           onPress={handleStartNew}
           style={[styles.addBtn, { backgroundColor: colors.primary }]}
           hitSlop={8}
@@ -574,8 +586,9 @@ export default function AccountsScreen() {
                       name={account.name}
                       displayName={account.displayName}
                       type={account.type}
+                      cardType={account.cardType}
                       balance={liveBalance}
-                      currency={account.currency || settings.currency || "INR"}
+                      currency={settings.currency || account.currency || "INR"}
                       last4={account.cardLast4 || account.accountNumberLast4 || getCardLast4(account.cardLast4 || account.accountNumberLast4 || "", index)}
                       cardLast4={account.cardLast4}
                       accountNumberLast4={account.accountNumberLast4}
@@ -589,9 +602,19 @@ export default function AccountsScreen() {
                       width={Math.min(SCREEN_WIDTH - 36, 350)}
                       height={186}
                       interactive={true}
-                      onPress={() => handleStartEdit(account)}
+                      onPress={() => {
+                        if (isCreditCardAccount(account)) {
+                          void haptics.selection();
+                          router.push({
+                            pathname: "/credit-card",
+                            params: { id: account.id, index: String(index) },
+                          } as never);
+                        } else {
+                          handleStartEdit(account, index);
+                        }
+                      }}
                       showActions={true}
-                      onEdit={() => handleStartEdit(account)}
+                      onEdit={() => handleStartEdit(account, index)}
                       onSetDefault={() => void handleSetDefault(account.id)}
                       onViewTransactions={() =>
                         router.push({
@@ -693,7 +716,7 @@ export default function AccountsScreen() {
                         { color: colors.fgMuted },
                       ]}
                     >
-                      {money(destBalance, dest.currency || settings.currency || "INR")}{" "}
+                      {money(destBalance, settings.currency || dest.currency || "INR")}{" "}
                       • {dest.type}
                     </Text>
                   </View>

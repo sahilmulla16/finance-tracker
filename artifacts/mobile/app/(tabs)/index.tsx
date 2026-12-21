@@ -83,6 +83,7 @@ import { AccessibilityDisclosureModal } from "@/components/AccessibilityDisclosu
 import { HomeScreenSkeleton } from "@/components/skeletons";
 import { getValidProfileImageUri } from "@/services/profileImageService";
 import { haptics } from "@/utils/haptics";
+import { useWalkthrough } from "@/context/WalkthroughContext";
 
 function BankLogoIcon({ name }: { name: string }) {
   return <BankLogo accountName={name} size={42} showBorder />;
@@ -499,6 +500,13 @@ export default function HomeScreen() {
       );
     }
   };
+
+  const { setIsQuickAddOpen } = useWalkthrough();
+
+  useEffect(() => {
+    setIsQuickAddOpen(quickAdd);
+    return () => setIsQuickAddOpen(false);
+  }, [quickAdd, setIsQuickAddOpen]);
 
   useEffect(() => {
     const unsub = registerQuickAddListener((type) => {
@@ -1109,6 +1117,7 @@ export default function HomeScreen() {
         transparent
         animationType="fade"
         statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setDepositGoal(null)}
       >
         <KeyboardAvoidingView
@@ -1326,6 +1335,7 @@ export default function HomeScreen() {
         transparent
         animationType="fade"
         statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setEditingGoal(null)}
       >
         <KeyboardAvoidingView

@@ -5,6 +5,7 @@ import {
   User,
 } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import { signInWithGoogleNative, signOutGoogleNative } from "./googleAuth";
 import { AuthAccessState } from "../types/auth";
 import {
   FeatureKey,
@@ -98,6 +99,16 @@ export interface VerifyOtpResult {
   error?: string;
 }
 
+export interface GoogleSignInAuthResult {
+  success: boolean;
+  cancelled?: boolean;
+  session: Session | null;
+  user: User | null;
+  isNewUser?: boolean;
+  error?: string;
+  isConfigurationError?: boolean;
+}
+
 /**
  * Standard RFC-compliant email regex.
  */
@@ -173,6 +184,15 @@ function mapAuthError(error: Error | { message?: string; status?: number }): str
   }
   if (msg.includes("user not found")) {
     return "Account not found. Please check your email or sign up.";
+  }
+  if (
+    msg.includes("identity") &&
+    (msg.includes("already") || msg.includes("conflict") || msg.includes("exists"))
+  ) {
+    return "This email is already linked to another sign-in method. Please continue with Email or try again.";
+  }
+  if (msg.includes("unacceptable audience") || msg.includes("invalid id token") || msg.includes("bad_id_token")) {
+    return "Google sign-in verification failed. Please try again or continue with Email.";
   }
 
   return error.message || "An unexpected error occurred. Please try again.";
@@ -333,6 +353,80 @@ class AuthService {
   }
 
   /**
+   * Signs in using native Google Sign-In and exchanges the Google ID token
+   * for a Supabase Auth session via signInWithIdToken.
+   */
+  async signInWithGoogle(): Promise<GoogleSignInAuthResult> {
+    if (!isSupabaseConfigured()) {
+      return {
+        success: false,
+        session: null,
+        user: null,
+        error: "Authentication service is not configured in this environment.",
+        isConfigurationError: true,
+      };
+    }
+
+    const nativeRes = await signInWithGoogleNative();
+
+    if (nativeRes.type === "cancel") {
+      return {
+        success: false,
+        cancelled: true,
+        session: null,
+        user: null,
+      };
+    }
+
+    if (nativeRes.type === "not_configured" || nativeRes.type === "error") {
+      return {
+        success: false,
+        session: null,
+        user: null,
+        error: nativeRes.message,
+        isConfigurationError: nativeRes.type === "not_configured",
+      };
+    }
+
+    try {
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: "google",
+        token: nativeRes.idToken,
+      });
+
+      if (error || !data.session || !data.user) {
+        return {
+          success: false,
+          session: null,
+          user: null,
+          error: mapAuthError(
+            error || new Error("Unable to complete Google sign-in."),
+          ),
+        };
+      }
+
+      const isNewUser = Boolean(
+        data.user.created_at &&
+          Date.now() - new Date(data.user.created_at).getTime() < 30_000,
+      );
+
+      return {
+        success: true,
+        session: data.session,
+        user: data.user,
+        isNewUser,
+      };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        session: null,
+        user: null,
+        error: mapAuthError(err as Error),
+      };
+    }
+  }
+
+  /**
    * Returns current authenticated session.
    */
   async getCurrentSession(): Promise<Session | null> {
@@ -430,6 +524,7 @@ class AuthService {
   async signOut(): Promise<{ success: boolean; error?: string }> {
     try {
       await this.clearGuestSession();
+      await signOutGoogleNative();
       const { error } = await supabase.auth.signOut();
       if (error) {
         return { success: false, error: error.message };

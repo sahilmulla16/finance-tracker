@@ -713,6 +713,8 @@ export default function NewSubscriptionScreen() {
       <Modal
         visible={cycleModalVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setCycleModalVisible(false)}
       >
@@ -772,6 +774,8 @@ export default function NewSubscriptionScreen() {
       <Modal
         visible={currencyModalVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setCurrencyModalVisible(false)}
       >

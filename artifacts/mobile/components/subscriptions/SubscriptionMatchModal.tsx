@@ -41,6 +41,8 @@ export function SubscriptionMatchModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="fade"
       onRequestClose={onDifferent}
     >

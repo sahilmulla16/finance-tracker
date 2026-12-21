@@ -6,7 +6,7 @@ import {
   getPermissionsAsync,
   requestPermissionsAsync,
 } from 'expo-notifications/build/NotificationPermissions';
-import { PermissionStatus } from 'expo-modules-core';
+import { PermissionStatus } from 'expo-notifications';
 import scheduleNotificationAsync from 'expo-notifications/build/scheduleNotificationAsync';
 import {
   AndroidNotificationPriority,

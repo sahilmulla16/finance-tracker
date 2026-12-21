@@ -652,6 +652,8 @@ export default function ProfileScreen() {
       <Modal
         visible={nameModalVisible}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => setNameModalVisible(false)}
       >

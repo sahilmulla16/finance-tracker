@@ -12,6 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { spacing, radius, fontWeight } from "@/constants/tokens";
 import { MascotGuide, MascotType } from "@/components/MascotGuide";
+import { AnimatedGradientBackground } from "@/components/onboarding/AnimatedGradientBackground";
 import { useColors } from "@/hooks/useColors";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -86,7 +87,7 @@ export function OnboardingLoadingScreen({
 }: OnboardingLoadingScreenProps) {
   const colors = useColors();
   const isDark = colors.isDark;
-  const accentColor = isDark ? "#3DDC97" : colors.primary;
+  const accentColor = colors.primary;
 
   const [currentMascot, setCurrentMascot] = useState<MascotType>("thinking");
   const [currentLabel, setCurrentLabel] = useState<string>("Preparing your space...");
@@ -254,14 +255,19 @@ export function OnboardingLoadingScreen({
         { backgroundColor: colors.canvas },
       ]}
     >
+      <AnimatedGradientBackground
+        step={10}
+        isDark={isDark}
+        primaryColor={colors.primary}
+      />
       <View style={styles.centerContent}>
         {/* Clean Mascot Box without pop animation */}
         <View style={styles.mascotBox}>
           <MascotGuide
             mascot={currentMascot}
-            size={180}
+            size={currentMascot === "checklist" ? 210 : 180}
             floating={false}
-            glow={true}
+            glow={false}
             priority="high"
           />
         </View>

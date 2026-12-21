@@ -12,6 +12,7 @@ import { spacing, radius } from "@/constants/tokens";
 import { triggerQuickAdd } from "@/utils/quickAddEvent";
 import { haptics } from "@/utils/haptics";
 import { useFinance } from "@/context/FinanceContext";
+import { useWalkthrough } from "@/context/WalkthroughContext";
 import { ZenoNavLogo } from "@/components/ui";
 
 function NativeTabLayout() {
@@ -41,9 +42,12 @@ function ClassicTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { setVoiceLoggingVisible } = useFinance();
+  const { currentStep, setTargetRect } = useWalkthrough();
   const isIOS = Platform.OS === "ios";
   const isWeb = Platform.OS === "web";
   const isLongPressRef = React.useRef(false);
+  const fabRef = React.useRef<View>(null);
+  const budgetsTabRef = React.useRef<View>(null);
 
   // Dynamic safe area calculation:
   // On Android with 3-button navigation, insets.bottom is typically ~48px.
@@ -52,6 +56,45 @@ function ClassicTabLayout() {
   // On web/desktop, insets.bottom is 0.
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
   const tabHeight = 60 + bottomInset;
+
+  const measureFab = React.useCallback(() => {
+    fabRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        setTargetRect("quickAddFab", {
+          x,
+          y,
+          width,
+          height,
+          borderRadius: width / 2,
+        });
+      }
+    });
+  }, [setTargetRect]);
+
+  const measureBudgetsTab = React.useCallback(() => {
+    budgetsTabRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        setTargetRect("budgetsTab", {
+          x,
+          y,
+          width,
+          height,
+          borderRadius: 14,
+        });
+      }
+    });
+  }, [setTargetRect]);
+
+  React.useEffect(() => {
+    if (currentStep === 2) {
+      const raf = requestAnimationFrame(measureFab);
+      return () => cancelAnimationFrame(raf);
+    }
+    if (currentStep === 3) {
+      const raf = requestAnimationFrame(measureBudgetsTab);
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [currentStep, bottomInset, measureFab, measureBudgetsTab]);
 
   return (
     <>
@@ -134,6 +177,8 @@ function ClassicTabLayout() {
             tabBarButton: () => (
               <View style={styles.fabContainer}>
                 <Pressable
+                  ref={fabRef}
+                  onLayout={measureFab}
                   onPress={() => {
                     if (isLongPressRef.current) {
                       isLongPressRef.current = false;
@@ -175,6 +220,13 @@ function ClassicTabLayout() {
           name="budgets"
           options={{
             title: "Budgets",
+            tabBarButton: (props) => (
+              <Pressable
+                {...(props as any)}
+                ref={budgetsTabRef}
+                onLayout={measureBudgetsTab}
+              />
+            ),
             tabBarIcon: ({ color }) =>
               isIOS ? (
                 <SymbolView name="creditcard" tintColor={color} size={22} />

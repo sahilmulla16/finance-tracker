@@ -761,7 +761,6 @@ export function QuickAddModal({
       visible={visible}
       onClose={onClose}
       onDismiss={handleModalDismiss}
-      avoidKeyboard
       backdropColor="rgba(0, 0, 0, 0.45)"
       sheetStyle={[
         styles.sheet,

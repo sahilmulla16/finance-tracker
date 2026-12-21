@@ -10,7 +10,12 @@ import {
   ViewStyle,
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
+import { useReducedMotion } from "react-native-reanimated";
 import { radius, spacing } from "@/constants/tokens";
+import {
+  MASCOT_ANIMATION_REGISTRY,
+  type MascotAnimationState,
+} from "@/services/mascotRegistry";
 
 export type MascotType =
   | "welcome"
@@ -74,6 +79,8 @@ export const MASCOT_PNG_MAP: Record<MascotType, number> = MASCOT_MAP;
 
 interface MascotGuideProps {
   mascot: MascotType;
+  animatedState?: MascotAnimationState;
+  playing?: boolean;
   size?: number;
   floating?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -90,6 +97,8 @@ interface MascotGuideProps {
  */
 export function MascotGuide({
   mascot,
+  animatedState,
+  playing = true,
   size = 180,
   floating = true,
   style,
@@ -98,6 +107,7 @@ export function MascotGuide({
   glow = true,
   priority = "high",
 }: MascotGuideProps) {
+  const reducedMotion = Boolean(useReducedMotion());
   const floatAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -126,14 +136,22 @@ export function MascotGuide({
     outputRange: [0, -6, 0],
   });
 
-  const source = MASCOT_MAP[mascot] || MASCOT_MAP.welcome;
+  const animatedEntry = animatedState
+    ? MASCOT_ANIMATION_REGISTRY[animatedState]
+    : undefined;
+  const useAnimatedWebp = Boolean(animatedEntry && !reducedMotion);
+  const source = useAnimatedWebp
+    ? animatedEntry!.source
+    : animatedEntry
+      ? MASCOT_MAP[animatedEntry.staticFallbackKey]
+      : MASCOT_MAP[mascot] || MASCOT_MAP.welcome;
 
   return (
     <Animated.View
       style={[
         styles.container,
         {
-          transform: [{ translateY: floatTranslateY }],
+          transform: [{ translateY: reducedMotion ? 0 : floatTranslateY }],
         },
         style,
       ]}
@@ -174,9 +192,9 @@ export function MascotGuide({
         contentFit="contain"
         priority={priority}
         cachePolicy="memory-disk"
-        recyclingKey={`mascot-${mascot}`}
-        autoplay={true}
-        transition={100}
+        recyclingKey={animatedState ? "mascot-animated" : `mascot-${mascot}`}
+        autoplay={useAnimatedWebp ? playing : true}
+        transition={0}
       />
     </Animated.View>
   );

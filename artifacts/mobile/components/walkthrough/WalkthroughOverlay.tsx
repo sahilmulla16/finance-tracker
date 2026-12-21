@@ -1,17 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
-  Dimensions,
+  Keyboard,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { router, useSegments } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useWalkthrough, WalkthroughStep } from "@/context/WalkthroughContext";
+import {
+  useWalkthrough,
+  type SpotlightRect,
+} from "@/context/WalkthroughContext";
+import { useFinance } from "@/context/FinanceContext";
 import { MascotGuide, MascotType } from "@/components/MascotGuide";
 import { preloadMascots } from "@/utils/mascotPreloader";
 import { radius, spacing } from "@/constants/tokens";
@@ -19,49 +25,78 @@ import { useColors } from "@/hooks/useColors";
 import { triggerQuickAdd } from "@/utils/quickAddEvent";
 import { haptics } from "@/utils/haptics";
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const SPOTLIGHT_PAD = 6;
 
 export function WalkthroughOverlay() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const segments = useSegments();
   const colors = useColors();
   const isDark = colors.isDark;
 
+  const { celebrationExpense, merchantMemoryPrompt } = useFinance();
   const {
     isActive,
     currentStep,
+    targetRects,
+    isQuickAddOpen,
     goToStep,
     skipWalkthrough,
     completeWalkthrough,
-    hasAddedAccount,
-    hasAddedExpense,
+    hasExistingAccounts,
   } = useWalkthrough();
 
-  const [isExploringBudgets, setIsExploringBudgets] = useState(false);
+  const overlayRef = useRef<View>(null);
+  const [overlayOffset, setOverlayOffset] = useState({ x: 0, y: 0 });
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  const measureOverlay = useCallback(() => {
+    overlayRef.current?.measureInWindow((x, y) => {
+      setOverlayOffset((prev) =>
+        Math.abs(prev.x - x) < 1 && Math.abs(prev.y - y) < 1
+          ? prev
+          : { x, y },
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKeyboardVisible(true),
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKeyboardVisible(false),
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (isActive) {
       void preloadMascots(["welcome", "checklist", "okay", "thinking", "completed"]);
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 250,
+        duration: 220,
         useNativeDriver: true,
       }).start();
 
-      // Continuous subtle pulse on spotlight
       const pulseLoop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
-            toValue: 1.08,
-            duration: 900,
+            toValue: 1.07,
+            duration: 850,
             useNativeDriver: true,
           }),
           Animated.timing(pulseAnim, {
             toValue: 1,
-            duration: 900,
+            duration: 850,
             useNativeDriver: true,
           }),
         ]),
@@ -76,21 +111,34 @@ export function WalkthroughOverlay() {
 
   if (!isActive || currentStep === null) return null;
 
-  // While user is inside /accounts creating their account, hide the overlay completely!
-  const isAccountsRoute = (segments as string[]).includes("accounts");
-  if (currentStep === 1 && isAccountsRoute) {
+  const segmentList = segments as string[];
+  const isAccountsRoute = segmentList.includes("accounts");
+  const isEditAccountRoute = segmentList.includes("edit-account");
+  const isBudgetsRoute = segmentList.includes("budgets");
+
+  // Suspend overlay while completing account creation form, expense form, celebration, merchant memory, or keyboard
+  if (
+    keyboardVisible ||
+    (currentStep === 1 && isEditAccountRoute) ||
+    (currentStep === 2 &&
+      (isQuickAddOpen ||
+        Boolean(celebrationExpense) ||
+        Boolean(merchantMemoryPrompt))) ||
+    (currentStep === 3 && isBudgetsRoute)
+  ) {
     return null;
   }
 
-  // While user is exploring the budgets screen for 2-3 seconds, hide the overlay so they can view budgets cleanly!
-  if (isExploringBudgets) {
-    return null;
-  }
-
-  // Step 0: Center Screen "Let's get started" Modal with Start button
+  // Step 0: Center Screen "Let's get started" Modal
   if (currentStep === 0) {
     return (
-      <Modal visible transparent animationType="fade">
+      <Modal
+        visible
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+      >
         <View
           style={[
             styles.centerModalBackdrop,
@@ -105,22 +153,20 @@ export function WalkthroughOverlay() {
             style={[
               styles.centerCard,
               {
+                maxWidth: Math.min(350, windowWidth - spacing[6] * 2),
                 backgroundColor: isDark ? "#141715" : "#FFFFFF",
                 borderColor: isDark ? "#262C28" : "#E2E8E0",
-                boxShadow: isDark
-                  ? "0px 14px 34px rgba(0, 0, 0, 0.6)"
-                  : "0px 12px 30px rgba(0, 0, 0, 0.12)",
               },
             ]}
           >
-            <MascotGuide mascot="welcome" size={150} floating glow />
+            <MascotGuide mascot="welcome" size={140} floating glow />
 
             <Text style={[styles.centerTitle, { color: colors.fg }]}>
               Let's get started
             </Text>
             <Text style={[styles.centerSubtitle, { color: colors.fgMuted }]}>
-              Take a 60-second interactive tour to set up your account, log your
-              first expense, and see your budget in action.
+              Take a quick tour to set up your account, log your first expense,
+              and explore budgets.
             </Text>
 
             <Pressable
@@ -163,7 +209,13 @@ export function WalkthroughOverlay() {
   // Final Step: Celebration Modal
   if (currentStep === "completed") {
     return (
-      <Modal visible transparent animationType="fade">
+      <Modal
+        visible
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        animationType="fade"
+      >
         <View
           style={[
             styles.completionBackdrop,
@@ -178,33 +230,31 @@ export function WalkthroughOverlay() {
             style={[
               styles.completionCard,
               {
+                maxWidth: Math.min(350, windowWidth - spacing[6] * 2),
                 backgroundColor: isDark ? "#141715" : "#FFFFFF",
                 borderColor: isDark ? "#262C28" : "#E2E8E0",
-                boxShadow: isDark
-                  ? "0px 14px 34px rgba(0, 0, 0, 0.6)"
-                  : "0px 12px 30px rgba(0, 0, 0, 0.12)",
               },
             ]}
           >
-            <MascotGuide mascot="completed" size={160} floating glow />
+            <MascotGuide mascot="completed" size={148} floating glow />
             <Text style={[styles.completionTitle, { color: colors.fg }]}>
               You're all set!
             </Text>
             <Text
               style={[styles.completionSubtitle, { color: colors.fgMuted }]}
             >
-              You've connected an account, logged your first expense, and
-              explored budgets. Start using Zeno to take full control of your
-              finances.
+              Your account is ready, your first expense is logged, and your
+              budgets are live.
             </Text>
             <Pressable
               onPress={() => {
                 void haptics.success();
                 void completeWalkthrough();
               }}
-              style={[
+              style={({ pressed }) => [
                 styles.completionBtn,
                 { backgroundColor: colors.primary },
+                pressed && { opacity: 0.9 },
               ]}
               accessibilityRole="button"
               accessibilityLabel="Start Using Zeno"
@@ -222,159 +272,194 @@ export function WalkthroughOverlay() {
     );
   }
 
-  // Active steps configuration (Steps 1, 2, 3)
-  interface StepInfo {
-    mascot: MascotType;
-    stepNumber: number;
-    title: string;
-    body: string;
-    instruction: string;
-    primaryActionLabel?: string;
-    onPrimaryAction?: () => void;
-    secondaryActionLabel?: string;
-    onSecondaryAction?: () => void;
-    showSpotlightFab?: boolean;
-  }
-
-  const handleOpenBudgets = () => {
-    void haptics.selection();
-    router.replace("/(tabs)/budgets" as never);
-    setIsExploringBudgets(true);
-    setTimeout(() => {
-      setIsExploringBudgets(false);
-      goToStep("completed");
-    }, 2500);
-  };
-
-  const getStepInfo = (step: number): StepInfo => {
-    switch (step) {
-      case 1:
-        return {
-          mascot: "checklist",
-          stepNumber: 1,
-          title: "Step 1: Set up your account",
-          body: "Add your bank account or cash wallet to keep all balances organized in one place.",
-          instruction: hasAddedAccount
-            ? "✓ Bank account connected!"
-            : "→ Open Accounts to create your account",
-          primaryActionLabel: "Open Accounts",
-          onPrimaryAction: () => {
-            void haptics.selection();
-            router.push("/accounts" as never);
-          },
-          secondaryActionLabel: "I have an account →",
-          onSecondaryAction: () => {
-            void haptics.selection();
-            goToStep(2);
-          },
-        };
-      case 2:
-        return {
-          mascot: "okay",
-          stepNumber: 2,
-          title: "Step 2: Log your first expense",
-          body: "Tap the + button below to record what you spent. Pick an amount and category.",
-          instruction: hasAddedExpense
-            ? "✓ Expense recorded!"
-            : "↓ Tap the + button",
-          showSpotlightFab: true,
-        };
-      case 3:
-      default:
-        return {
-          mascot: "thinking",
-          stepNumber: 3,
-          title: "Step 3: Budgets & Insights",
-          body: "Your expense is now tracked in your budget ring and monthly limits. Let's see your budget!",
-          instruction: "→ Check your Budgets",
-          primaryActionLabel: "Open Budgets",
-          onPrimaryAction: handleOpenBudgets,
-        };
-    }
-  };
-
   if (currentStep !== 1 && currentStep !== 2 && currentStep !== 3) {
     return null;
   }
 
-  const currentStepNum = currentStep as 1 | 2 | 3;
-  const info = getStepInfo(currentStepNum);
+  // Resolve measured spotlight target for the active step
+  let rawTarget: SpotlightRect | undefined;
+  let onSpotlightPress: (() => void) | undefined;
+  let spotlightA11yLabel = "";
 
-  const fabSpotlight = {
-    x: SCREEN_WIDTH / 2 - 34,
-    y: SCREEN_HEIGHT - 114,
-    size: 68,
-  };
+  if (currentStep === 1 && isAccountsRoute) {
+    rawTarget = targetRects.newAccount;
+    spotlightA11yLabel = "Tap New to create an account";
+    onSpotlightPress = () => {
+      void haptics.selection();
+      router.push({
+        pathname: "/edit-account",
+        params: { mode: "create" },
+      } as never);
+    };
+  } else if (currentStep === 2) {
+    rawTarget = targetRects.quickAddFab;
+    spotlightA11yLabel = "Tap plus to log your first expense";
+    onSpotlightPress = () => {
+      void haptics.selection();
+      triggerQuickAdd("EXPENSE");
+    };
+  } else if (currentStep === 3) {
+    rawTarget = targetRects.budgetsTab;
+    spotlightA11yLabel = "Open Budgets";
+    onSpotlightPress = () => {
+      void haptics.selection();
+      router.replace("/(tabs)/budgets" as never);
+    };
+  }
+
+  const spotlight =
+    rawTarget && rawTarget.width > 0 && rawTarget.height > 0
+      ? {
+          x: rawTarget.x - overlayOffset.x - SPOTLIGHT_PAD,
+          y: rawTarget.y - overlayOffset.y - SPOTLIGHT_PAD,
+          width: rawTarget.width + SPOTLIGHT_PAD * 2,
+          height: rawTarget.height + SPOTLIGHT_PAD * 2,
+          borderRadius:
+            (rawTarget.borderRadius ?? rawTarget.height / 2) + SPOTLIGHT_PAD,
+        }
+      : null;
+
+  // Step copy & actions (concise, action-based)
+  let mascot: MascotType = "checklist";
+  let title = "";
+  let body = "";
+  let primaryActionLabel: string | undefined;
+  let onPrimaryAction: (() => void) | undefined;
+  let secondaryActionLabel: string | undefined;
+  let onSecondaryAction: (() => void) | undefined;
+
+  if (currentStep === 1) {
+    mascot = "checklist";
+    if (isAccountsRoute) {
+      title = "Create your account";
+      body = "Tap New above to add your bank account or wallet.";
+    } else {
+      title = "Create your account";
+      body = hasExistingAccounts
+        ? "Open Accounts to add another, or continue with your existing one."
+        : "Add a bank account or cash wallet to get started.";
+      primaryActionLabel = "Open Accounts";
+      onPrimaryAction = () => {
+        void haptics.selection();
+        router.push("/accounts" as never);
+      };
+      if (hasExistingAccounts) {
+        secondaryActionLabel = "Continue →";
+        onSecondaryAction = () => {
+          void haptics.selection();
+          goToStep(2);
+        };
+      }
+    }
+  } else if (currentStep === 2) {
+    mascot = "okay";
+    title = "Let's log your first expense.";
+    body = "Tap the + button below to record an expense.";
+  } else if (currentStep === 3) {
+    mascot = "thinking";
+    title = "Explore your budgets.";
+    body = "Tap Budgets below to view your spending limits.";
+    primaryActionLabel = "Open Budgets";
+    onPrimaryAction = () => {
+      void haptics.selection();
+      router.replace("/(tabs)/budgets" as never);
+    };
+  }
+
+  // Position tooltip dynamically so it never covers the spotlighted element
+  const isTopSpotlight = Boolean(spotlight && spotlight.y < windowHeight * 0.45);
+  const tooltipPositionStyle = spotlight
+    ? isTopSpotlight
+      ? { top: spotlight.y + spotlight.height + 14 }
+      : { bottom: Math.max(insets.bottom + 16, windowHeight - spotlight.y + 14) }
+    : { bottom: insets.bottom + spacing[5] };
 
   return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="box-none">
+    <View
+      ref={overlayRef}
+      onLayout={measureOverlay}
+      style={StyleSheet.absoluteFillObject}
+      pointerEvents="box-none"
+    >
       {/* Translucent Scrim */}
       <Animated.View
         style={[
           styles.scrim,
           {
             backgroundColor: isDark
-              ? "rgba(0, 0, 0, 0.65)"
-              : "rgba(0, 0, 0, 0.4)",
+              ? "rgba(0, 0, 0, 0.62)"
+              : "rgba(0, 0, 0, 0.38)",
             opacity: fadeAnim,
           },
         ]}
         pointerEvents="none"
       />
 
-      {/* Top Header with Step indicator and Skip button */}
+      {/* Top Header with Step indicator and Skip button (hidden when top spotlight is near header) */}
       <View
         style={[
           styles.topBar,
           {
-            paddingTop: insets.top + spacing[3],
+            paddingTop: insets.top + spacing[2],
+            justifyContent: isTopSpotlight ? "flex-start" : "space-between",
           },
         ]}
+        pointerEvents="box-none"
       >
         <View
           style={[
             styles.stepBadge,
             {
-              backgroundColor: `${colors.primary}20`,
-              borderColor: `${colors.primary}40`,
+              backgroundColor: isDark
+                ? "rgba(20, 23, 21, 0.9)"
+                : "rgba(255, 255, 255, 0.92)",
+              borderColor: `${colors.primary}45`,
             },
           ]}
         >
           <Text style={[styles.stepBadgeText, { color: colors.primary }]}>
-            Step {info.stepNumber} of 3
+            Step {currentStep} of 3
           </Text>
         </View>
 
-        <Pressable
-          onPress={() => {
-            void haptics.selection();
-            void skipWalkthrough();
-          }}
-          hitSlop={12}
-          style={styles.skipBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Skip tutorial"
-        >
-          <Text style={[styles.skipBtnText, { color: colors.fgMuted }]}>
-            Skip tour
-          </Text>
-        </Pressable>
+        {!isTopSpotlight && (
+          <Pressable
+            onPress={() => {
+              void haptics.selection();
+              void skipWalkthrough();
+            }}
+            hitSlop={12}
+            style={[
+              styles.skipBtn,
+              {
+                backgroundColor: isDark
+                  ? "rgba(20, 23, 21, 0.72)"
+                  : "rgba(255, 255, 255, 0.85)",
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Skip tour"
+          >
+            <Text style={[styles.skipBtnText, { color: colors.fgMuted }]}>
+              Skip tour
+            </Text>
+          </Pressable>
+        )}
       </View>
 
-      {/* Pulsing Spotlight Halo over Center + Button on Step 2 */}
-      {info.showSpotlightFab && (
+      {/* Measured Spotlight Halo */}
+      {spotlight && onSpotlightPress && (
         <Animated.View
           style={[
             styles.spotlightHalo,
             {
-              top: fabSpotlight.y,
-              left: fabSpotlight.x,
-              width: fabSpotlight.size,
-              height: fabSpotlight.size,
-              borderRadius: fabSpotlight.size / 2,
+              top: spotlight.y,
+              left: spotlight.x,
+              width: spotlight.width,
+              height: spotlight.height,
+              borderRadius: spotlight.borderRadius,
               borderColor: colors.primary,
-              backgroundColor: `${colors.primary}25`,
-              shadowColor: colors.primary,
+              backgroundColor: `${colors.primary}22`,
               transform: [{ scale: pulseAnim }],
             },
           ]}
@@ -382,108 +467,97 @@ export function WalkthroughOverlay() {
           <Pressable
             style={StyleSheet.absoluteFill}
             hitSlop={8}
-            onPress={() => {
-              void haptics.selection();
-              triggerQuickAdd("EXPENSE");
-            }}
+            onPress={onSpotlightPress}
             accessibilityRole="button"
-            accessibilityLabel="Tap plus to add expense"
+            accessibilityLabel={spotlightA11yLabel}
           />
         </Animated.View>
       )}
 
-      {/* Instructional Bottom Card */}
+      {/* Compact Native Android Tooltip Card */}
       <View
-        style={[
-          styles.bottomCardWrapper,
-          {
-            paddingBottom: info.showSpotlightFab
-              ? 124
-              : insets.bottom + spacing[4],
-          },
-        ]}
+        style={[styles.tooltipWrapper, tooltipPositionStyle]}
         pointerEvents="box-none"
       >
         <View
           style={[
             styles.instructionCard,
             {
+              maxWidth: Math.min(344, windowWidth - spacing[5] * 2),
               backgroundColor: isDark ? "#141715" : "#FFFFFF",
               borderColor: isDark ? "#262C28" : "#E2E8E0",
-              boxShadow: isDark
-                ? "0px 10px 28px rgba(0,0,0,0.5)"
-                : "0px 8px 24px rgba(0,0,0,0.08)",
             },
           ]}
         >
-          {/* Header row with distinct Step Mascot */}
           <View style={styles.cardHeaderRow}>
-            <MascotGuide mascot={info.mascot} size={76} floating glow={false} />
+            <MascotGuide mascot={mascot} size={58} floating glow={false} />
             <View style={styles.headerTextCol}>
               <Text style={[styles.cardTitle, { color: colors.fg }]}>
-                {info.title}
+                {title}
               </Text>
               <Text style={[styles.cardBody, { color: colors.fgMuted }]}>
-                {info.body}
+                {body}
               </Text>
             </View>
           </View>
 
-          {/* Directional Action Callout */}
-          <View
-            style={[
-              styles.directionRow,
-              {
-                backgroundColor: isDark ? "#1C221E" : "#EDF5ED",
-                borderLeftColor: colors.primary,
-              },
-            ]}
-          >
-            <Text style={[styles.directionText, { color: colors.primary }]}>
-              {info.instruction}
-            </Text>
-          </View>
-
-          {/* Action Buttons */}
-          {(info.primaryActionLabel || info.secondaryActionLabel) && (
+          {(primaryActionLabel || secondaryActionLabel || isTopSpotlight) && (
             <View style={styles.actionsRow}>
-              {info.secondaryActionLabel && (
+              {isTopSpotlight && !secondaryActionLabel ? (
                 <Pressable
-                  onPress={info.onSecondaryAction}
+                  onPress={() => {
+                    void haptics.selection();
+                    void skipWalkthrough();
+                  }}
                   style={styles.secondaryBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel={info.secondaryActionLabel}
+                  hitSlop={8}
                 >
                   <Text
                     style={[styles.secondaryBtnText, { color: colors.fgMuted }]}
                   >
-                    {info.secondaryActionLabel}
+                    Skip tour
                   </Text>
                 </Pressable>
-              )}
+              ) : null}
 
-              {info.primaryActionLabel && (
+              {secondaryActionLabel && onSecondaryAction ? (
                 <Pressable
-                  onPress={info.onPrimaryAction}
-                  style={[
+                  onPress={onSecondaryAction}
+                  style={styles.secondaryBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={secondaryActionLabel}
+                >
+                  <Text
+                    style={[styles.secondaryBtnText, { color: colors.fgMuted }]}
+                  >
+                    {secondaryActionLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {primaryActionLabel && onPrimaryAction ? (
+                <Pressable
+                  onPress={onPrimaryAction}
+                  style={({ pressed }) => [
                     styles.primaryBtn,
                     { backgroundColor: colors.primary },
+                    pressed && { opacity: 0.9 },
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel={info.primaryActionLabel}
+                  accessibilityLabel={primaryActionLabel}
                 >
                   <Text
                     style={[styles.primaryBtnText, { color: colors.onPrimary }]}
                   >
-                    {info.primaryActionLabel}
+                    {primaryActionLabel}
                   </Text>
                   <Feather
                     name="arrow-right"
-                    size={16}
+                    size={15}
                     color={colors.onPrimary}
                   />
                 </Pressable>
-              )}
+              ) : null}
             </View>
           )}
         </View>
@@ -504,7 +578,6 @@ const styles = StyleSheet.create({
   },
   centerCard: {
     width: "100%",
-    maxWidth: 360,
     borderRadius: radius.hero,
     borderWidth: 1,
     padding: spacing[5],
@@ -513,92 +586,84 @@ const styles = StyleSheet.create({
     elevation: 12,
   },
   centerTitle: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "800",
     textAlign: "center",
-    marginTop: spacing[2],
+    marginTop: spacing[1],
     letterSpacing: -0.4,
   },
   centerSubtitle: {
     fontSize: 14,
-    lineHeight: 21,
+    lineHeight: 20,
     textAlign: "center",
     paddingHorizontal: spacing[2],
   },
   startBtn: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing[2],
-    width: "100%",
-    height: 52,
-    borderRadius: radius.full,
+    paddingVertical: 14,
+    borderRadius: radius.md,
     marginTop: spacing[2],
   },
   startBtnText: {
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    fontWeight: "700",
   },
   centerSkipBtn: {
     paddingVertical: spacing[2],
-    paddingHorizontal: spacing[3],
   },
   centerSkipText: {
     fontSize: 13,
     fontWeight: "600",
   },
   topBar: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     paddingHorizontal: spacing[5],
-    zIndex: 100,
+    zIndex: 20,
   },
   stepBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.full,
   },
   stepBadgeText: {
     fontSize: 12,
     fontWeight: "700",
   },
   skipBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
   skipBtnText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
   },
   spotlightHalo: {
     position: "absolute",
-    borderWidth: 3,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.65,
-    shadowRadius: 18,
-    elevation: 10,
-    zIndex: 95,
+    borderWidth: 2,
+    zIndex: 15,
   },
-  bottomCardWrapper: {
+  tooltipWrapper: {
     position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: spacing[4],
-    zIndex: 90,
+    left: spacing[5],
+    right: spacing[5],
+    alignItems: "center",
+    zIndex: 20,
   },
   instructionCard: {
-    borderRadius: radius.xl,
+    width: "100%",
+    borderRadius: radius.lg,
     borderWidth: 1,
-    padding: spacing[4],
-    elevation: 12,
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
     gap: spacing[3],
+    elevation: 10,
   },
   cardHeaderRow: {
     flexDirection: "row",
@@ -607,33 +672,22 @@ const styles = StyleSheet.create({
   },
   headerTextCol: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   cardTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "700",
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   cardBody: {
     fontSize: 13,
     lineHeight: 18,
   },
-  directionRow: {
-    paddingHorizontal: spacing[3],
-    paddingVertical: spacing[2],
-    borderRadius: radius.md,
-    borderLeftWidth: 3,
-  },
-  directionText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
   actionsRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
-    gap: spacing[3],
-    marginTop: 2,
+    gap: spacing[2],
   },
   secondaryBtn: {
     paddingVertical: 8,
@@ -646,14 +700,13 @@ const styles = StyleSheet.create({
   primaryBtn: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
     gap: 6,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: radius.full,
+    borderRadius: radius.md,
   },
   primaryBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "700",
   },
   completionBackdrop: {
@@ -664,19 +717,17 @@ const styles = StyleSheet.create({
   },
   completionCard: {
     width: "100%",
-    maxWidth: 360,
-    borderWidth: 1,
     borderRadius: radius.hero,
+    borderWidth: 1,
     padding: spacing[5],
     alignItems: "center",
     gap: spacing[3],
     elevation: 12,
   },
   completionTitle: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "800",
     textAlign: "center",
-    marginTop: spacing[2],
     letterSpacing: -0.4,
   },
   completionSubtitle: {
@@ -686,17 +737,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[2],
   },
   completionBtn: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing[2],
-    width: "100%",
-    height: 52,
-    borderRadius: radius.full,
-    marginTop: spacing[3],
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    marginTop: spacing[2],
   },
   completionBtnText: {
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    fontWeight: "700",
   },
 });

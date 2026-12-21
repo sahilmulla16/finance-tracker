@@ -519,16 +519,19 @@ export function CategoryBreakdownCard({
                 accessibilityRole="button"
                 accessibilityLabel={`${cat.name}: ${cat.formattedAmount}`}
               >
-                <View style={styles.modularItemLeft}>
-                  <CategoryVisual
-                    categoryName={cat.name}
-                    color={catColor}
-                    size={28}
-                  />
+                <View style={styles.categoryItemLeft}>
+                  <View style={styles.categoryIconSlot}>
+                    <CategoryVisual
+                      categoryName={cat.name}
+                      color={catColor}
+                      size={28}
+                    />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text
                       style={[styles.modularItemName, { color: colors.fg }]}
                       numberOfLines={1}
+                      ellipsizeMode="tail"
                     >
                       {cat.name}
                     </Text>
@@ -1309,26 +1312,11 @@ export function TransactionListCard({
                   );
                 })()}
                 {onPressTransaction && (
-                  <View
-                    style={[
-                      styles.openActionPill,
-                      {
-                        backgroundColor: colors.surfaceElevated,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.openActionText, { color: colors.primary }]}
-                    >
-                      Open
-                    </Text>
-                    <Feather
-                      name="chevron-right"
-                      size={12}
-                      color={colors.primary}
-                    />
-                  </View>
+                  <Feather
+                    name="chevron-right"
+                    size={15}
+                    color={colors.fgSubtle}
+                  />
                 )}
               </View>
             </Pressable>
@@ -2011,12 +1999,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flex: 1,
   },
+  categoryItemLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    gap: spacing[3],
+    marginRight: spacing[3],
+  },
+  categoryIconSlot: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   modularItemName: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
   },
   modularItemRight: {
     alignItems: "flex-end",
+    flexShrink: 0,
   },
   accountMetaText: {
     fontSize: 11,
@@ -2218,8 +2220,12 @@ const styles = StyleSheet.create({
   },
 
   txRowRight: {
-    alignItems: "flex-end",
-    gap: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginLeft: spacing[2],
+    flexShrink: 0,
   },
   openActionPill: {
     flexDirection: "row",

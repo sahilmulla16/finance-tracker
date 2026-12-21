@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   StyleSheet,
   Text,
@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Svg, { Path, Rect } from "react-native-svg";
 
@@ -187,6 +187,10 @@ import { ZenoAgentMascot } from "@/components/ai/ZenoAgentMascot";
 import { Image as ExpoImage } from "expo-image";
 import { Asset } from "expo-asset";
 import { MascotGuide, MASCOT_MAP } from "@/components/MascotGuide";
+import {
+  resolveResponseMascotAnimation,
+  useChatMascotController,
+} from "@/hooks/useChatMascotController";
 import { preloadMascots } from "@/utils/mascotPreloader";
 
 const ZENO_AI_HERO_MASCOT = require("@/assets/images/Zeno-Mascot/Hello.webp");
@@ -196,6 +200,12 @@ import {
 } from "@/components/ai/AIStructuredCards";
 import { AITransactionListData } from "@/services/ai/aiTypes";
 import { AIChatInput } from "@/components/ai/AIChatInput";
+import { ScrollToBottomButton } from "@/components/ai/ScrollToBottomButton";
+import {
+  evaluateChatScrollState,
+  computeTurnAnchorTarget,
+  type ChatScrollMode,
+} from "@/services/ai/chatScrollUtils";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import {
   PillarStep,
@@ -408,20 +418,17 @@ function parseMarkdownTokens(text: string): Array<{
   return result;
 }
 
-function FormattedMessageText({
+const FormattedMarkdownLines = React.memo(function FormattedMarkdownLines({
   text,
   textColor,
   style,
-  animate = false,
 }: {
   text: string;
   textColor: string;
   style?: any;
-  animate?: boolean;
 }) {
   const colors = useColors();
-  const displayText = useProgressiveWords(text, animate);
-  const lines = displayText.split("\n");
+  const lines = text.split("\n");
 
   return (
     <View style={styles.formattedTextContainer}>
@@ -497,7 +504,54 @@ function FormattedMessageText({
       })}
     </View>
   );
-}
+});
+
+const FormattedMessageText = React.memo(function FormattedMessageText({
+  text,
+  textColor,
+  style,
+  animate = false,
+  onRevealComplete,
+}: {
+  text: string;
+  textColor: string;
+  style?: any;
+  animate?: boolean;
+  onRevealComplete?: () => void;
+}) {
+  const displayText = useProgressiveWords(text, animate, onRevealComplete);
+  const isRevealing = animate && displayText !== text;
+
+  if (!isRevealing) {
+    return (
+      <FormattedMarkdownLines text={displayText} textColor={textColor} style={style} />
+    );
+  }
+
+  return (
+    <View style={{ position: "relative" }}>
+      {/* Reserve final text height from frame 0 so cards below never jump */}
+      <View
+        style={{ opacity: 0 }}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <FormattedMarkdownLines text={text} textColor={textColor} style={style} />
+      </View>
+      <View style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
+        <FormattedMarkdownLines text={displayText} textColor={textColor} style={style} />
+      </View>
+    </View>
+  );
+});
+
+type ResponsePresentationStage =
+  | "THINKING"
+  | "REVEALING_TEXT"
+  | "REVEALING_CARDS"
+  | "SHOWING_SUGGESTIONS"
+  | "COMPLETE";
 
 export default function AIScreen() {
   const colors = useColors();
@@ -519,6 +573,7 @@ export default function AIScreen() {
   const [mascotState, setMascotState] = useState<AIMascotState>("IDLE");
   const [isThinking, setIsThinking] = useState(false);
   const [monthlyBudget, setMonthlyBudget] = useState(0);
+  const [budgetLoaded, setBudgetLoaded] = useState(false);
   const [selectedCategoryTab, setSelectedCategoryTab] = useState("featured");
   const [inputText, setInputText] = useState("");
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -529,12 +584,18 @@ export default function AIScreen() {
   const [thinkingStatusText, setThinkingStatusText] = useState("Thinking...");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [latestAnimatedMsgId, setLatestAnimatedMsgId] = useState<string | null>(null);
+  const [activePresentation, setActivePresentation] = useState<{
+    msgId: string;
+    stage: ResponsePresentationStage;
+  } | null>(null);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<AITransactionDraft | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [architectRec, setArchitectRec] =
     useState<MoneyArchitectEligibilityResult | null>(null);
   const requestSeqRef = useRef(0);
+  const msgSeqRef = useRef(0);
+  const presentationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     void loadZenoMemory().then(setAiMemory);
@@ -572,8 +633,119 @@ export default function AIScreen() {
   const lastProcessedQueryRef = useRef<string | null>(null);
 
   const scrollViewRef = useRef<ScrollView>(null);
-  const isNearBottomRef = useRef(true);
+  const scrollModeRef = useRef<ChatScrollMode>("FOLLOW_LATEST");
+  const isUserDraggingRef = useRef(false);
+  const isProgrammaticScrollRef = useRef(false);
+  const programmaticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestTurnUserMsgIdRef = useRef<string | null>(null);
+  const messageLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
+  const hasMessagesRef = useRef(false);
+  hasMessagesRef.current = messages.length > 0;
+  const activeStageRef = useRef<ResponsePresentationStage | null>(null);
+  activeStageRef.current = activePresentation?.stage ?? null;
+  const scrollMetricsRef = useRef({
+    offsetY: 0,
+    contentHeight: 0,
+    layoutHeight: 0,
+  });
+  const pendingScrollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showScrollToBottomRef = useRef(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const bottomInputRef = useRef<TextInput>(null);
+
+  const setScrollButtonVisible = React.useCallback((next: boolean) => {
+    if (showScrollToBottomRef.current !== next) {
+      showScrollToBottomRef.current = next;
+      setShowScrollToBottom(next);
+    }
+  }, []);
+
+  const executeScrollTo = React.useCallback((targetY: number, animated = true) => {
+    if (programmaticTimerRef.current) {
+      clearTimeout(programmaticTimerRef.current);
+    }
+    isProgrammaticScrollRef.current = true;
+    programmaticTimerRef.current = setTimeout(() => {
+      programmaticTimerRef.current = null;
+      isProgrammaticScrollRef.current = false;
+    }, animated ? 320 : 60);
+
+    scrollViewRef.current?.scrollTo({
+      y: Math.max(0, targetY),
+      animated,
+    });
+  }, []);
+
+  const reconcileScrollController = React.useCallback(
+    (animated = true) => {
+      if (pendingScrollRef.current) {
+        clearTimeout(pendingScrollRef.current);
+      }
+      pendingScrollRef.current = setTimeout(() => {
+        pendingScrollRef.current = null;
+        requestAnimationFrame(() => {
+          if (!hasMessagesRef.current) return;
+          const { contentHeight, layoutHeight } = scrollMetricsRef.current;
+          if (layoutHeight <= 0) return;
+
+          const mode = scrollModeRef.current;
+          if (mode === "MANUAL_READING") {
+            const evalRes = evaluateChatScrollState({
+              metrics: scrollMetricsRef.current,
+              currentMode: mode,
+              hasMessages: true,
+              currentlyShowingButton: showScrollToBottomRef.current,
+              isUserGesture: false,
+            });
+            setScrollButtonVisible(evalRes.showButton);
+            return;
+          }
+
+          if (mode === "JUMP_TO_BOTTOM") {
+            const bottomY = Math.max(0, contentHeight - layoutHeight);
+            executeScrollTo(bottomY, animated);
+            return;
+          }
+
+          const turnId = latestTurnUserMsgIdRef.current;
+          const turnStartY = turnId ? (messageLayoutsRef.current[turnId]?.y ?? 0) : 0;
+          const anchor = computeTurnAnchorTarget({
+            turnStartY,
+            contentHeight,
+            layoutHeight,
+          });
+          scrollModeRef.current = anchor.mode;
+          executeScrollTo(anchor.targetY, animated);
+
+          if (anchor.mode === "ANCHOR_RESPONSE_START") {
+            const evalRes = evaluateChatScrollState({
+              metrics: {
+                offsetY: anchor.targetY,
+                contentHeight,
+                layoutHeight,
+              },
+              currentMode: "ANCHOR_RESPONSE_START",
+              hasMessages: true,
+              currentlyShowingButton: showScrollToBottomRef.current,
+              isUserGesture: false,
+            });
+            setScrollButtonVisible(evalRes.showButton);
+          } else {
+            setScrollButtonVisible(false);
+          }
+        });
+      }, 40);
+    },
+    [executeScrollTo, setScrollButtonVisible],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (pendingScrollRef.current) clearTimeout(pendingScrollRef.current);
+      if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
+      if (presentationTimerRef.current) clearTimeout(presentationTimerRef.current);
+    };
+  }, []);
 
   // Mascot idle floating and breathing animation
   const mascotFloatAnim = useRef(new Animated.Value(0)).current;
@@ -646,10 +818,12 @@ export default function AIScreen() {
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
       () => {
         setKeyboardVisible(true);
-        if (isNearBottomRef.current) {
-          setTimeout(() => {
-            scrollViewRef.current?.scrollToEnd({ animated: true });
-          }, 120);
+        if (
+          hasMessagesRef.current &&
+          scrollModeRef.current !== "MANUAL_READING" &&
+          scrollModeRef.current !== "ANCHOR_RESPONSE_START"
+        ) {
+          reconcileScrollController(true);
         }
       },
     );
@@ -663,48 +837,61 @@ export default function AIScreen() {
     };
   }, []);
 
-  // Load monthly budget from storage with multi-level fallbacks
-  useEffect(() => {
-    void (async () => {
-      try {
-        const stored = await AsyncStorage.getItem(BUDGET_STORAGE_KEY);
-        if (stored) {
-          const val = parseFloat(stored);
-          if (!isNaN(val) && val > 0) {
-            setMonthlyBudget(val);
+  // Load monthly budget from storage with multi-level fallbacks (refresh on focus so budget edits update mascot)
+  const loadBudgetFromStorage = useCallback(async () => {
+    try {
+      const stored = await AsyncStorage.getItem(BUDGET_STORAGE_KEY);
+      if (stored) {
+        const val = parseFloat(stored);
+        if (!isNaN(val) && val > 0) {
+          setMonthlyBudget(val);
+          return;
+        }
+      }
+
+      // Fallback 1: Sum of category budgets
+      const catStored = await AsyncStorage.getItem(CATEGORY_BUDGETS_KEY);
+      if (catStored) {
+        try {
+          const parsed = JSON.parse(catStored);
+          const sum = Object.values(parsed).reduce(
+            (acc: number, v: any) => acc + (Number(v) || 0),
+            0,
+          );
+          if (sum > 0) {
+            setMonthlyBudget(sum);
             return;
           }
-        }
-
-        // Fallback 1: Sum of category budgets
-        const catStored = await AsyncStorage.getItem(CATEGORY_BUDGETS_KEY);
-        if (catStored) {
-          try {
-            const parsed = JSON.parse(catStored);
-            const sum = Object.values(parsed).reduce(
-              (acc: number, v: any) => acc + (Number(v) || 0),
-              0,
-            );
-            if (sum > 0) {
-              setMonthlyBudget(sum);
-              return;
-            }
-          } catch {}
-        }
-
-        // Fallback 2: Legacy storage key
-        const legacyStored = await AsyncStorage.getItem("@pocketflow/budget");
-        if (legacyStored) {
-          const val = parseFloat(legacyStored);
-          if (!isNaN(val) && val > 0) {
-            setMonthlyBudget(val);
-          }
-        }
-      } catch (err) {
-        console.warn("Failed to load budget:", err);
+        } catch {}
       }
-    })();
+
+      // Fallback 2: Legacy storage key
+      const legacyStored = await AsyncStorage.getItem("@pocketflow/budget");
+      if (legacyStored) {
+        const val = parseFloat(legacyStored);
+        if (!isNaN(val) && val > 0) {
+          setMonthlyBudget(val);
+          return;
+        }
+      }
+
+      setMonthlyBudget(0);
+    } catch (err) {
+      console.warn("Failed to load budget:", err);
+    } finally {
+      setBudgetLoaded(true);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadBudgetFromStorage();
+  }, [loadBudgetFromStorage]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadBudgetFromStorage();
+    }, [loadBudgetFromStorage]),
+  );
 
   // Compute up-to-date financial aggregates
   const financialAggregates = useMemo(() => {
@@ -731,6 +918,84 @@ export default function AIScreen() {
           : "Good evening";
     return name ? `${greetingWord}, ${name}` : greetingWord;
   }, [settings?.profileName]);
+
+  const startResponsePresentation = React.useCallback(
+    (msgId: string, response: AIStructuredResponse) => {
+      if (presentationTimerRef.current) {
+        clearTimeout(presentationTimerRef.current);
+        presentationTimerRef.current = null;
+      }
+      const hasText = Boolean(response.text && response.text.trim().length > 0);
+      const hasCards = Boolean(response.cards && response.cards.length > 0);
+      const hasExtras = Boolean(
+        (response.actions && response.actions.length > 0) ||
+          (response.followUps && response.followUps.length > 0),
+      );
+
+      setLatestAnimatedMsgId(msgId);
+
+      if (hasText && !reducedMotion) {
+        setActivePresentation({ msgId, stage: "REVEALING_TEXT" });
+        return;
+      }
+
+      if (hasCards) {
+        setActivePresentation({ msgId, stage: "REVEALING_CARDS" });
+        presentationTimerRef.current = setTimeout(() => {
+          presentationTimerRef.current = null;
+          setActivePresentation({
+            msgId,
+            stage: hasExtras ? "SHOWING_SUGGESTIONS" : "COMPLETE",
+          });
+          if (hasExtras) {
+            setActivePresentation({ msgId, stage: "COMPLETE" });
+          }
+        }, reducedMotion ? 0 : 210);
+        return;
+      }
+
+      setActivePresentation({
+        msgId,
+        stage: hasExtras ? "SHOWING_SUGGESTIONS" : "COMPLETE",
+      });
+    },
+    [reducedMotion],
+  );
+
+  const handleTextRevealComplete = React.useCallback(
+    (msgId: string, response?: AIStructuredResponse) => {
+      setActivePresentation((prev) => {
+        if (!prev || prev.msgId !== msgId || prev.stage !== "REVEALING_TEXT") {
+          return prev;
+        }
+        const hasCards = Boolean(response?.cards && response.cards.length > 0);
+        const hasExtras = Boolean(
+          (response?.actions && response.actions.length > 0) ||
+            (response?.followUps && response.followUps.length > 0),
+        );
+
+        if (hasCards) {
+          if (presentationTimerRef.current) {
+            clearTimeout(presentationTimerRef.current);
+          }
+          presentationTimerRef.current = setTimeout(() => {
+            presentationTimerRef.current = null;
+            setActivePresentation({
+              msgId,
+              stage: hasExtras ? "SHOWING_SUGGESTIONS" : "COMPLETE",
+            });
+          }, reducedMotion ? 0 : 210);
+          return { msgId, stage: "REVEALING_CARDS" };
+        }
+
+        if (hasExtras) {
+          return { msgId, stage: "SHOWING_SUGGESTIONS" };
+        }
+        return { msgId, stage: "COMPLETE" };
+      });
+    },
+    [reducedMotion],
+  );
 
   // Primary submit function: 100% on-device local deterministic intelligence
   const handleSubmitQuery = async (
@@ -762,26 +1027,24 @@ export default function AIScreen() {
       }
     }
 
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    // Append user message + persistent Zeno placeholder and enter FOLLOW_LATEST
+    const userMsgId = `user-${Date.now()}-${++msgSeqRef.current}`;
+    const zenoMsgId = `zeno-${Date.now()}-${++msgSeqRef.current}`;
+    latestTurnUserMsgIdRef.current = userMsgId;
+    scrollModeRef.current = "FOLLOW_LATEST";
+    setScrollButtonVisible(false);
 
-    // Append user message immediately
     const userMsg: AIMessage = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       sender: "user",
       timestamp: new Date().toISOString(),
       text: trimmed,
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-
     if (trimmed.toLowerCase().includes("launch money architect")) {
       void haptics.low();
       router.push("/money-architect" as never);
     }
-
-    setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 100);
 
     // ==========================================
     // GATEKEEPER: FINANCE SCOPE CHECK
@@ -790,28 +1053,26 @@ export default function AIScreen() {
     const scopeCheck = checkFinanceScope(trimmed);
     if (!scopeCheck.inScope) {
       void haptics.low();
-      const redirectMsg: AIMessage = {
-        id: `zeno-redirect-${Date.now()}`,
-        sender: "zeno",
-        timestamp: new Date().toISOString(),
+      const redirectStructured: AIStructuredResponse = {
         text:
           scopeCheck.redirectText ||
           "I'm here to help with your personal finances! Ask me about your spending, recent transactions, budgets, or account balances.",
-        structured: {
-          text:
-            scopeCheck.redirectText ||
-            "I'm here to help with your personal finances! Ask me about your spending, recent transactions, budgets, or account balances.",
-          mascotReaction: "IDLE",
-          followUps: scopeCheck.suggestedFollowUps,
-        },
+        mascotReaction: "IDLE",
+        followUps: scopeCheck.suggestedFollowUps,
+      };
+      const redirectMsg: AIMessage = {
+        id: zenoMsgId,
+        sender: "zeno",
+        timestamp: new Date().toISOString(),
+        text: redirectStructured.text,
+        structured: redirectStructured,
         status: "done",
       };
 
-      setMessages((prev) => [...prev, redirectMsg]);
+      setMessages((prev) => [...prev, userMsg, redirectMsg]);
       setMascotState("IDLE");
-      setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
-      }, 150);
+      startResponsePresentation(zenoMsgId, redirectStructured);
+      reconcileScrollController(true);
       return;
     }
 
@@ -863,14 +1124,26 @@ export default function AIScreen() {
     };
 
     if (nluPreview.intent === "confirm_pending_tx" && conversationContext.pendingDraft) {
+      setMessages((prev) => [...prev, userMsg]);
       await handleConfirmDraft(conversationContext.pendingDraft);
       return;
     }
 
     const meta = getThinkingMeta(nluPreview.intent);
+    const thinkingPlaceholder: AIMessage = {
+      id: zenoMsgId,
+      sender: "zeno",
+      timestamp: new Date().toISOString(),
+      text: "",
+      status: "thinking",
+    };
+
     setThinkingStatusText(meta.statusText);
     setIsThinking(true);
     setMascotState("THINKING");
+    setActivePresentation({ msgId: zenoMsgId, stage: "THINKING" });
+    setMessages((prev) => [...prev, userMsg, thinkingPlaceholder]);
+    reconcileScrollController(true);
 
     const startedAt = Date.now();
 
@@ -933,30 +1206,43 @@ export default function AIScreen() {
           setActiveDraftId(response.pendingDraft ? response.pendingDraft.id : null);
         }
 
-        const msgId = `zeno-${Date.now()}`;
-        const agentMsg: AIMessage = {
-          id: msgId,
-          sender: "zeno",
-          timestamp: new Date().toISOString(),
-          text: response.text,
-          structured: response,
-          status: "done",
-        };
-
-        setLatestAnimatedMsgId(msgId);
-        setMessages((prev) => [...prev, agentMsg]);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === zenoMsgId
+              ? {
+                  ...m,
+                  text: response.text,
+                  structured: response,
+                  status: "done",
+                }
+              : m,
+          ),
+        );
+        startResponsePresentation(zenoMsgId, response);
         setMascotState(response.mascotReaction || "SUCCESS");
+        chatMascot.triggerResponseReaction(
+          resolveResponseMascotAnimation(response),
+        );
         void haptics.low();
       } catch (err) {
         console.warn("Local query processing error:", err);
+        chatMascot.cancelReactions();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === zenoMsgId
+              ? {
+                  ...m,
+                  text: "Sorry, something went wrong while checking that. Please try again.",
+                  status: "error",
+                }
+              : m,
+          ),
+        );
+        setActivePresentation({ msgId: zenoMsgId, stage: "COMPLETE" });
       } finally {
         if (seq === requestSeqRef.current) {
           setIsThinking(false);
-          if (isNearBottomRef.current) {
-            setTimeout(() => {
-              scrollViewRef.current?.scrollToEnd({ animated: true });
-            }, 80);
-          }
+          reconcileScrollController(true);
         }
       }
     })();
@@ -1049,6 +1335,9 @@ export default function AIScreen() {
       };
       setMessages((prev) => [...prev, doneMsg]);
       setMascotState("SUCCESS");
+      chatMascot.triggerResponseReaction(
+        draft.type === "INCOME" ? "income" : "expenseRecorded",
+      );
     } catch (err: any) {
       const failMsg: AIMessage = {
         id: `zeno-tx-err-${Date.now()}`,
@@ -1096,17 +1385,31 @@ export default function AIScreen() {
   const handleClearChat = () => {
     void haptics.selection();
     requestSeqRef.current += 1;
+    if (presentationTimerRef.current) {
+      clearTimeout(presentationTimerRef.current);
+      presentationTimerRef.current = null;
+    }
     setIsThinking(false);
     setActiveDraftId(null);
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setActivePresentation(null);
+    scrollModeRef.current = "FOLLOW_LATEST";
+    latestTurnUserMsgIdRef.current = null;
+    messageLayoutsRef.current = {};
+    setScrollButtonVisible(false);
     setMessages([]);
     setConversationContext({});
     setBalancesUnlocked(false);
     setLatestAnimatedMsgId(null);
     setMascotState("IDLE");
+    chatMascot.resetForNewConversation();
   };
 
   const hasMessages = messages.length > 0;
+  const chatMascot = useChatMascotController({
+    hasMessages,
+    isThinking,
+    isOutOfBudget,
+  });
 
   if (loading) {
     return <AiScreenSkeleton />;
@@ -1188,15 +1491,84 @@ export default function AIScreen() {
         behavior={hasMessages ? (Platform.OS === "ios" ? "padding" : "height") : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 56 : 0}
       >
+        <View style={styles.scrollArea}>
         <ScrollView
           ref={scrollViewRef}
           style={styles.scrollFlex}
+          onLayout={({ nativeEvent }) => {
+            const nextLayoutHeight = nativeEvent.layout.height;
+            const prevLayoutHeight = scrollMetricsRef.current.layoutHeight;
+            scrollMetricsRef.current.layoutHeight = nextLayoutHeight;
+            if (
+              hasMessages &&
+              nextLayoutHeight !== prevLayoutHeight &&
+              scrollModeRef.current !== "MANUAL_READING"
+            ) {
+              reconcileScrollController(true);
+            } else {
+              const evalRes = evaluateChatScrollState({
+                metrics: scrollMetricsRef.current,
+                currentMode: scrollModeRef.current,
+                hasMessages,
+                currentlyShowingButton: showScrollToBottomRef.current,
+                isUserGesture: false,
+                isPositioningShortResponse:
+                  activeStageRef.current === "THINKING" ||
+                  activeStageRef.current === "REVEALING_TEXT",
+              });
+              setScrollButtonVisible(evalRes.showButton);
+            }
+          }}
+          onContentSizeChange={(_w, contentHeight) => {
+            scrollMetricsRef.current.contentHeight = contentHeight;
+            if (hasMessages && scrollModeRef.current !== "MANUAL_READING") {
+              reconcileScrollController(true);
+            } else {
+              const evalRes = evaluateChatScrollState({
+                metrics: scrollMetricsRef.current,
+                currentMode: scrollModeRef.current,
+                hasMessages,
+                currentlyShowingButton: showScrollToBottomRef.current,
+                isUserGesture: false,
+              });
+              setScrollButtonVisible(evalRes.showButton);
+            }
+          }}
+          onScrollBeginDrag={() => {
+            isUserDraggingRef.current = true;
+            isProgrammaticScrollRef.current = false;
+            if (scrollModeRef.current === "JUMP_TO_BOTTOM") {
+              scrollModeRef.current = "MANUAL_READING";
+            }
+          }}
+          onScrollEndDrag={() => {
+            isUserDraggingRef.current = false;
+          }}
+          onMomentumScrollEnd={() => {
+            isUserDraggingRef.current = false;
+            isProgrammaticScrollRef.current = false;
+          }}
           onScroll={({ nativeEvent }) => {
             const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-            isNearBottomRef.current =
-              layoutMeasurement.height + contentOffset.y >= contentSize.height - 120;
+            scrollMetricsRef.current = {
+              offsetY: contentOffset.y,
+              contentHeight: contentSize.height,
+              layoutHeight: layoutMeasurement.height,
+            };
+            const evalRes = evaluateChatScrollState({
+              metrics: scrollMetricsRef.current,
+              currentMode: scrollModeRef.current,
+              hasMessages,
+              currentlyShowingButton: showScrollToBottomRef.current,
+              isUserGesture: isUserDraggingRef.current && !isProgrammaticScrollRef.current,
+              isPositioningShortResponse:
+                activeStageRef.current === "THINKING" ||
+                activeStageRef.current === "REVEALING_TEXT",
+            });
+            scrollModeRef.current = evalRes.nextMode;
+            setScrollButtonVisible(evalRes.showButton);
           }}
-          scrollEventThrottle={100}
+          scrollEventThrottle={64}
           contentContainerStyle={[
             styles.scrollContent,
             !hasMessages && styles.scrollEmptyContent,
@@ -1287,10 +1659,17 @@ export default function AIScreen() {
                         : mascotState === "ERROR" ||
                             mascotState === "NO_MONEY" ||
                             mascotState === "OVER_BUDGET" ||
-                            (mascotState === "IDLE" && isOutOfBudget)
+                            (mascotState === "IDLE" && budgetLoaded && isOutOfBudget)
                           ? "no-money"
-                          : "hello"
+                          : "income-popup"
                   }
+                  animatedState={
+                    chatMascot.heroState !== "idle" &&
+                    !(mascotState === "IDLE" && budgetLoaded && isOutOfBudget)
+                      ? chatMascot.heroState
+                      : undefined
+                  }
+                  playing={chatMascot.isPlaying}
                   size={185}
                   floating
                   glow={false}
@@ -1589,9 +1968,28 @@ export default function AIScreen() {
             <View style={styles.chatStream}>
               {messages.map((msg) => {
                 const isUser = msg.sender === "user";
+                const isMsgThinking = msg.status === "thinking";
+                const msgStage: ResponsePresentationStage = isMsgThinking
+                  ? "THINKING"
+                  : activePresentation?.msgId === msg.id
+                    ? activePresentation.stage
+                    : "COMPLETE";
+                const canShowCards =
+                  msgStage === "REVEALING_CARDS" ||
+                  msgStage === "SHOWING_SUGGESTIONS" ||
+                  msgStage === "COMPLETE";
+                const canShowSuggestions =
+                  msgStage === "SHOWING_SUGGESTIONS" || msgStage === "COMPLETE";
+
                 return (
                   <View
                     key={msg.id}
+                    onLayout={({ nativeEvent }) => {
+                      messageLayoutsRef.current[msg.id] = {
+                        y: nativeEvent.layout.y,
+                        height: nativeEvent.layout.height,
+                      };
+                    }}
                     style={[
                       styles.messageRow,
                       isUser ? styles.messageRowUser : styles.messageRowZeno,
@@ -1615,15 +2013,30 @@ export default function AIScreen() {
                         </Text>
                       </View>
                     ) : (
-                      /* Zeno Message: Natural explanation + ONE visual card + follow-ups */
+                      /* Zeno Message: Persistent header across THINKING -> REVEALING_TEXT -> REVEALING_CARDS -> SHOWING_SUGGESTIONS -> COMPLETE */
                       <View style={styles.zenoContainer}>
                         <View style={styles.zenoSenderRow}>
                           <ZenoAgentMascot
                             state={
-                              msg.structured?.mascotReaction ||
-                              (msg.status === "error" ? "ERROR" : "SUCCESS")
+                              isMsgThinking
+                                ? "THINKING"
+                                : msg.structured?.mascotReaction ||
+                                  (msg.status === "error" ? "ERROR" : "SUCCESS")
+                            }
+                            animatedState={
+                              isMsgThinking
+                                ? chatMascot.latestResponseState
+                                : msg.id === messages[messages.length - 1]?.id
+                                  ? chatMascot.latestResponseState
+                                  : "idle"
+                            }
+                            playing={
+                              chatMascot.isPlaying &&
+                              (isMsgThinking ||
+                                msg.id === messages[messages.length - 1]?.id)
                             }
                             mode="compact"
+                            disableThinkingGlow={isMsgThinking}
                           />
                           <Text
                             style={[
@@ -1635,19 +2048,35 @@ export default function AIScreen() {
                           </Text>
                         </View>
 
-                        <FormattedMessageText
-                          text={msg.text}
-                          textColor={colors.fg}
-                          animate={msg.id === latestAnimatedMsgId && !reducedMotion}
-                        />
+                        {isMsgThinking ? (
+                          <ZenoThinkingLoader
+                            statusText={thinkingStatusText}
+                            reducedMotion={reducedMotion}
+                          />
+                        ) : (
+                          <>
+                            {Boolean(msg.text && msg.text.trim().length > 0) && (
+                              <FormattedMessageText
+                                text={msg.text}
+                                textColor={colors.fg}
+                                animate={
+                                  msg.id === latestAnimatedMsgId &&
+                                  !reducedMotion
+                                }
+                                onRevealComplete={() =>
+                                  handleTextRevealComplete(msg.id, msg.structured)
+                                }
+                              />
+                            )}
 
-                        {/* Structured Visual Cards */}
-                        {msg.structured?.cards &&
-                          msg.structured.cards.map((card, cardIdx) => (
+                            {/* Structured Visual Cards (mounted only after explanatory text finishes) */}
+                            {canShowCards &&
+                              msg.structured?.cards &&
+                              msg.structured.cards.map((card, cardIdx) => (
                             <FadeUpEntrance
                               key={`${msg.id}-card-${cardIdx}`}
                               animate={msg.id === latestAnimatedMsgId && !reducedMotion}
-                              delay={120 + cardIdx * 80}
+                              delay={cardIdx * 40}
                             >
                             <View
                               style={[
@@ -1730,8 +2159,9 @@ export default function AIScreen() {
                             </FadeUpEntrance>
                           ))}
 
-                        {/* Actionable Navigation Buttons */}
-                        {msg.structured?.actions &&
+                        {/* Actionable Navigation Buttons (only after cards settle) */}
+                        {canShowSuggestions &&
+                          msg.structured?.actions &&
                           msg.structured.actions.length > 0 && (
                             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
                               {msg.structured.actions.map((act, aIdx) => (
@@ -1762,8 +2192,9 @@ export default function AIScreen() {
                             </View>
                           )}
 
-                        {/* Follow-up chips */}
-                        {msg.structured?.followUps &&
+                        {/* Follow-up chips (only after cards settle) */}
+                        {canShowSuggestions &&
+                          msg.structured?.followUps &&
                           msg.structured.followUps.length > 0 && (
                             <View style={styles.followUpsWrapper}>
                               <FollowUpChips
@@ -1779,35 +2210,26 @@ export default function AIScreen() {
                               />
                             </View>
                           )}
+                          </>
+                        )}
                       </View>
                     )}
                   </View>
                 );
               })}
-
-              {/* Thinking Indicator (Animates loader around existing Zeno mascot) */}
-              {isThinking && (
-                <View style={styles.thinkingContainer}>
-                  <View style={styles.zenoSenderRow}>
-                    <ZenoAgentMascot state="THINKING" mode="compact" disableThinkingGlow />
-                    <Text
-                      style={[
-                        styles.zenoSenderLabel,
-                        { color: colors.fgMuted },
-                      ]}
-                    >
-                      ZENO
-                    </Text>
-                  </View>
-                  <ZenoThinkingLoader
-                    statusText={thinkingStatusText}
-                    reducedMotion={reducedMotion}
-                  />
-                </View>
-              )}
             </View>
           )}
         </ScrollView>
+
+        <ScrollToBottomButton
+          visible={hasMessages && showScrollToBottom}
+          reducedMotion={reducedMotion}
+          onPress={() => {
+            scrollModeRef.current = "JUMP_TO_BOTTOM";
+            reconcileScrollController(true);
+          }}
+        />
+        </View>
 
         {/* ── Persistent Bottom Composer (Anchored above Keyboard / Navbar) ── */}
         {hasMessages && (
@@ -1925,6 +2347,10 @@ const styles = StyleSheet.create({
   },
   keyboardContainer: {
     flex: 1,
+  },
+  scrollArea: {
+    flex: 1,
+    position: "relative",
   },
   scrollFlex: {
     flex: 1,

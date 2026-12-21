@@ -294,6 +294,9 @@ object UpiNotificationParser {
         val combined = pieces.joinToString(" ").trim()
         if (combined.isEmpty()) return null
 
+        // Personal SMS senders are not bank notification identities.
+        if (packageName in SUPPORTED_SMS_PACKAGES && Regex("^[+0-9][0-9 ()-]{6,}$").matches(title?.trim() ?: "")) return null
+
         // 1. Rejection: Failed / Cancelled / Declined payments
         for (pattern in FAILED_PATTERNS) {
             if (pattern.matcher(combined).find()) {

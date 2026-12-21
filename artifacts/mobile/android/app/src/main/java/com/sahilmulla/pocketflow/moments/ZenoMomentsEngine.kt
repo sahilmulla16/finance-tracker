@@ -20,7 +20,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * Evaluates financial events and triggers the appropriate Zeno Moment.
@@ -35,9 +39,10 @@ object ZenoMomentsEngine {
     )
 
     fun onTransactionRecorded(context: Context, transaction: QuickTransaction) {
+        val appContext = context.applicationContext ?: context
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                evaluateAndTrigger(context, transaction)
+                evaluateAndTrigger(appContext, transaction)
             } catch (e: Exception) {
                 Log.e(TAG, "Error in ZenoMomentsEngine evaluation", e)
             }
@@ -45,7 +50,8 @@ object ZenoMomentsEngine {
     }
 
     fun evaluateAndTrigger(context: Context, transaction: QuickTransaction) {
-        if (!ZenoMomentsSettings.isEnabled(context)) {
+        val appContext = context.applicationContext ?: context
+        if (!ZenoMomentsSettings.isEnabled(appContext)) {
             Log.d(TAG, "Zeno Moments is disabled")
             return
         }
@@ -216,22 +222,28 @@ object ZenoMomentsEngine {
             return
         }
 
-        // 3. Trigger Native Floating Overlay
+        // 3. Trigger Native Floating Overlay using applicationContext
         Log.i(TAG, "Triggering native floating overlay for ${candidateType.key}")
-        mainHandler.post {
-            val shown = ZenoOverlayManager.showOverlay(
-                context = context,
-                type = candidateType,
-                amountFormatted = amountFormatted,
-                merchant = merchant,
-                category = category,
-                count = candidateCount,
-                streakDays = candidateStreakDays
-            )
-            if (shown) {
-                ZenoMomentsSettings.recordMomentShown(context, candidateType, transaction.id)
+        val capturedType = candidateType
+        ZenoOverlayManager.showOverlay(
+            context = appContext,
+            type = capturedType,
+            amountFormatted = amountFormatted,
+            merchant = merchant,
+            category = category,
+            count = candidateCount,
+            streakDays = candidateStreakDays,
+            onResult = { shown ->
+                if (shown) {
+                    ZenoMomentsSettings.recordMomentShown(appContext, capturedType, transaction.id)
+                } else {
+                    Log.w(TAG, "Native overlay presentation failed (${capturedType.key}); deferring moment")
+                    CoroutineScope(Dispatchers.IO).launch {
+                        StorageHelper.saveDeferredMoment(appContext, momentJson.toString())
+                    }
+                }
             }
-        }
+        )
     }
 
     private fun dispatchBudgetNotification(
@@ -336,5 +348,256 @@ object ZenoMomentsEngine {
             put("timestamp", System.currentTimeMillis())
         }
         return StorageHelper.saveDeferredMoment(context, momentJson.toString())
+    }
+
+    /**
+     * Evaluates Smart Renewals moments (Renewal Reminder > Upcoming Commitments > Subscription Spending Summary).
+     * Safe to invoke from native background AlarmManager/BroadcastReceiver or React Native.
+     */
+    fun evaluateSubscriptionMoments(context: Context): Boolean {
+        if (!ZenoMomentsSettings.isEnabled(context)) return false
+
+        val activeSubs = StorageHelper.getActiveRecurringPayments(context)
+        val allSubIds = StorageHelper.getAllRecurringPaymentIds(context)
+        val allTxns = StorageHelper.getTransactions(context)
+        val defaultSymbol = StorageHelper.getCurrencySymbol(context)
+
+        val todayCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        var chosenType: ZenoMomentType? = null
+        var dedupKey: String? = null
+        var amountFormatted = "${defaultSymbol}0"
+        var merchant = "Subscriptions"
+        var count = 1
+        var subscriptionId: String? = null
+        var daysUntilDue: Int? = null
+
+        // Priority 1: Renewal Reminder
+        val reminderCandidates = activeSubs.mapNotNull { sub ->
+            val dueStr = sub.nextDueDate ?: return@mapNotNull null
+            if (!sub.reminderEnabled || sub.amount <= 0.0) return@mapNotNull null
+            val days = diffDaysFromToday(todayCal, dueStr) ?: return@mapNotNull null
+            if (days < 0 || days > sub.reminderDaysBefore) return@mapNotNull null
+
+            val occKey = "${sub.id}:$dueStr"
+            val alreadyPaid = sub.paidOccurrenceKeys.contains(occKey) || allTxns.any { tx ->
+                tx.type.equals("EXPENSE", ignoreCase = true) &&
+                    tx.subscriptionId == sub.id &&
+                    (tx.occurrenceKey == occKey || (tx.date == dueStr && kotlin.math.abs(tx.amount - sub.amount) < 0.01))
+            }
+            if (alreadyPaid) return@mapNotNull null
+
+            val key = "renewal_reminder:${sub.id}:$dueStr:${sub.amount}"
+            if (ZenoMomentsSettings.isSubscriptionMomentShown(context, key)) return@mapNotNull null
+
+            Triple(sub, days, key)
+        }.sortedWith(compareBy<Triple<com.sahilmulla.pocketflow.quickadd.QuickRecurringPayment, Int, String>> { it.second }.thenByDescending { it.first.amount })
+
+        if (reminderCandidates.isNotEmpty()) {
+            val top = reminderCandidates.first()
+            chosenType = ZenoMomentType.RENEWAL_REMINDER
+            dedupKey = top.third
+            amountFormatted = formatCurrencyAmount(top.first.amount, currencySymbolForCode(top.first.currency, defaultSymbol))
+            merchant = top.first.name
+            count = 1
+            subscriptionId = top.first.id
+            daysUntilDue = top.second
+        }
+
+        // Priority 2: Upcoming Commitments (next 7 days, >= 2 active unpaid renewals in same currency)
+        if (chosenType == null) {
+            val upcomingByCurrency = mutableMapOf<String, MutableList<com.sahilmulla.pocketflow.quickadd.QuickRecurringPayment>>()
+            for (sub in activeSubs) {
+                val dueStr = sub.nextDueDate ?: continue
+                if (sub.amount <= 0.0) continue
+                val days = diffDaysFromToday(todayCal, dueStr) ?: continue
+                if (days < 0 || days > 7) continue
+
+                val occKey = "${sub.id}:$dueStr"
+                val alreadyPaid = sub.paidOccurrenceKeys.contains(occKey) || allTxns.any { tx ->
+                    tx.type.equals("EXPENSE", ignoreCase = true) &&
+                        tx.subscriptionId == sub.id &&
+                        (tx.occurrenceKey == occKey || (tx.date == dueStr && kotlin.math.abs(tx.amount - sub.amount) < 0.01))
+                }
+                if (alreadyPaid) continue
+
+                val cur = sub.currency.uppercase(Locale.US)
+                upcomingByCurrency.getOrPut(cur) { mutableListOf() }.add(sub)
+            }
+
+            val chosenGroup = upcomingByCurrency.entries
+                .filter { it.value.size >= 2 }
+                .maxByOrNull { it.value.size }
+
+            if (chosenGroup != null) {
+                val cur = chosenGroup.key
+                val subs = chosenGroup.value
+                val sig = subs.map { "${it.id}:${it.nextDueDate}:${it.amount}" }.sorted().joinToString("|")
+                val key = "upcoming_commitments:$cur:$sig"
+                if (!ZenoMomentsSettings.isSubscriptionMomentShown(context, key)) {
+                    val total = subs.sumOf { it.amount }
+                    chosenType = ZenoMomentType.UPCOMING_COMMITMENTS
+                    dedupKey = key
+                    amountFormatted = formatCurrencyAmount(total, currencySymbolForCode(cur, defaultSymbol))
+                    merchant = "Subscriptions"
+                    count = subs.size
+                }
+            }
+        }
+
+        // Priority 3: Subscription Spending Summary (month-end or first 3 days of next month)
+        if (chosenType == null && allSubIds.isNotEmpty()) {
+            val nowCal = Calendar.getInstance()
+            val day = nowCal.get(Calendar.DAY_OF_MONTH)
+            val daysInMonth = nowCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val targetCal = Calendar.getInstance()
+            var inWindow = false
+            if (day >= daysInMonth - 1) {
+                inWindow = true
+            } else if (day <= 3) {
+                targetCal.add(Calendar.MONTH, -1)
+                inWindow = true
+            }
+
+            if (inWindow) {
+                val periodKey = String.format(
+                    Locale.US,
+                    "%04d-%02d",
+                    targetCal.get(Calendar.YEAR),
+                    targetCal.get(Calendar.MONTH) + 1
+                )
+                val key = "subscription_spending_summary:$periodKey"
+                if (!ZenoMomentsSettings.isSubscriptionMomentShown(context, key)) {
+                    val seenTxIds = mutableSetOf<String>()
+                    val seenOccKeys = mutableSetOf<String>()
+                    val paidSubIds = mutableSetOf<String>()
+                    var totalSpent = 0.0
+
+                    for (tx in allTxns) {
+                        if (!tx.type.equals("EXPENSE", ignoreCase = true)) continue
+                        if (!tx.date.startsWith(periodKey)) continue
+                        val subId = tx.subscriptionId ?: continue
+                        if (!allSubIds.contains(subId)) continue
+                        if (tx.amount <= 0.0) continue
+                        val catLower = (tx.category ?: "").lowercase(Locale.US)
+                        val descLower = tx.description.lowercase(Locale.US)
+                        if (catLower.contains("credit card payment") || descLower.contains("credit card bill")) continue
+
+                        if (!seenTxIds.add(tx.id)) continue
+                        val occ = tx.occurrenceKey
+                        if (!occ.isNullOrBlank() && !seenOccKeys.add(occ)) continue
+
+                        totalSpent += tx.amount
+                        paidSubIds.add(subId)
+                    }
+
+                    if (totalSpent > 0.0 && paidSubIds.isNotEmpty()) {
+                        chosenType = ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY
+                        dedupKey = key
+                        amountFormatted = formatCurrencyAmount(totalSpent, defaultSymbol)
+                        merchant = "Subscriptions"
+                        count = paidSubIds.size
+                    }
+                }
+            }
+        }
+
+        val finalType = chosenType ?: return false
+
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isLocked = keyguardManager?.isKeyguardLocked ?: false
+        val isInQuietHours = ZenoMomentsSettings.isInQuietHours(context)
+        val isCooldownActive = ZenoMomentsSettings.isCooldownActive(context)
+        val canDrawOverlays = ZenoOverlayManager.canDrawOverlays(context)
+        val floatingEnabled = ZenoMomentsSettings.isFloatingOverlayEnabled(context)
+
+        val momentJson = JSONObject().apply {
+            put("id", "moment-sub-${System.currentTimeMillis()}")
+            put("type", finalType.key)
+            put("amountFormatted", amountFormatted)
+            put("merchant", merchant)
+            put("category", "Subscriptions")
+            put("count", count)
+            put("streakDays", 1)
+            put("timestamp", System.currentTimeMillis())
+            if (!subscriptionId.isNullOrBlank()) put("subscriptionId", subscriptionId)
+            if (daysUntilDue != null) put("daysUntilDue", daysUntilDue)
+        }
+
+        if (isLocked || isInQuietHours || isCooldownActive || !floatingEnabled || !canDrawOverlays) {
+            Log.i(TAG, "Subscription moment (${finalType.key}) deferred: isLocked=$isLocked, quiet=$isInQuietHours, cooldown=$isCooldownActive, canDraw=$canDrawOverlays")
+            StorageHelper.saveDeferredMoment(context, momentJson.toString())
+            ZenoMomentsSettings.recordSubscriptionMomentShown(context, finalType, dedupKey)
+            return true
+        }
+
+        val appContext = context.applicationContext ?: context
+        ZenoOverlayManager.showOverlay(
+            context = appContext,
+            type = finalType,
+            amountFormatted = amountFormatted,
+            merchant = merchant,
+            category = "Subscriptions",
+            count = count,
+            streakDays = 1,
+            subscriptionId = subscriptionId,
+            daysUntilDue = daysUntilDue,
+            onResult = { shown ->
+                if (shown) {
+                    ZenoMomentsSettings.recordSubscriptionMomentShown(appContext, finalType, dedupKey)
+                } else {
+                    Log.w(TAG, "Subscription overlay presentation failed (${finalType.key}); deferring moment")
+                    CoroutineScope(Dispatchers.IO).launch {
+                        StorageHelper.saveDeferredMoment(appContext, momentJson.toString())
+                    }
+                }
+            }
+        )
+        return true
+    }
+
+    private fun diffDaysFromToday(todayMidnight: Calendar, dateStr: String): Int? {
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+            val parsed = fmt.parse(dateStr.take(10)) ?: return null
+            val targetCal = Calendar.getInstance().apply {
+                time = parsed
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            TimeUnit.MILLISECONDS.toDays(targetCal.timeInMillis - todayMidnight.timeInMillis).toInt()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun currencySymbolForCode(code: String?, fallback: String): String {
+        return when (code?.uppercase(Locale.US)) {
+            "INR" -> "₹"
+            "USD" -> "$"
+            "EUR" -> "€"
+            "GBP" -> "£"
+            "AED" -> "AED "
+            "CAD" -> "CA$"
+            "AUD" -> "A$"
+            "JPY" -> "¥"
+            else -> fallback
+        }
+    }
+
+    private fun formatCurrencyAmount(amount: Double, symbol: String): String {
+        val rounded = if (kotlin.math.abs(amount - kotlin.math.round(amount)) < 0.005) {
+            NumberFormat.getNumberInstance(Locale("en", "IN")).format(kotlin.math.round(amount).toLong())
+        } else {
+            String.format(Locale.US, "%,.2f", amount)
+        }
+        return "$symbol$rounded"
     }
 }

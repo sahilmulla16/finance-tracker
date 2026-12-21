@@ -13,7 +13,7 @@ import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { money, currencySymbol } from "@/utils/format";
 import { fontWeight, spacing, radius } from "@/constants/tokens";
-import type { AccountType, Currency } from "@/context/FinanceContext";
+import type { AccountType, CardSubType, Currency } from "@/context/FinanceContext";
 import {
   getCardTheme,
   getCardLast4,
@@ -169,6 +169,7 @@ export interface AccountCardProps {
   name: string;
   displayName?: string;
   type?: AccountType | string;
+  cardType?: CardSubType;
   balance?: number;
   currency?: string;
   last4?: string;
@@ -208,6 +209,7 @@ export function AccountCard({
   name,
   displayName,
   type = "BANK",
+  cardType,
   balance = 0,
   currency = "INR",
   last4,
@@ -265,6 +267,17 @@ export function AccountCard({
   const cleanName = draftName && draftName.trim() ? draftName.trim() : "New Account";
   const cleanBalance = typeof balance === "number" && !isNaN(balance) ? balance : 0;
   const cleanType = (draftType || "BANK").toString().toUpperCase();
+  const isCreditCard =
+    (cleanType === "CARD" && cardType === "CREDIT") || cleanType === "CREDIT";
+  const showCreditCardLabel = isCreditCard && !/credit\s*card/i.test(cleanName);
+  const creditBalanceDisplay = isCreditCard ? Math.abs(cleanBalance) : cleanBalance;
+  const creditBalanceLabel = isCreditCard
+    ? cleanBalance < 0
+      ? "Owed"
+      : cleanBalance > 0
+      ? "Credit Balance"
+      : null
+    : null;
 
   // Subtitle: Nickname/Display Name if provided, or `${type} ACCOUNT`
   const subtitle = draftDisplayName && draftDisplayName.trim()
@@ -372,12 +385,29 @@ export function AccountCard({
         ) : (
           <View style={styles.accountHeaderRow}>
             <AccountLogoMark type={cleanType} isLime={theme.isLime} />
-            <Text
-              style={[styles.bankTitleText, { color: theme.subTextColor }]}
-              numberOfLines={1}
-            >
-              {cleanName}
-            </Text>
+            <View style={styles.accountTitleGroup}>
+              <Text
+                style={[
+                  styles.bankTitleText,
+                  { color: theme.subTextColor, flexShrink: 1 },
+                ]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {cleanName}
+              </Text>
+              {showCreditCardLabel && (
+                <Text
+                  style={[
+                    styles.creditCardInlineLabel,
+                    { color: theme.subTextColor },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {" · Credit Card"}
+                </Text>
+              )}
+            </View>
             {isDefault && (
               <View
                 style={[
@@ -537,14 +567,41 @@ export function AccountCard({
           </View>
         ) : (
           <>
-            <Text
-              style={[styles.moneyAmountText, { color: theme.textColor }]}
-              numberOfLines={1}
-            >
-              {accountsVisible
-                ? money(cleanBalance, currency as Currency)
-                : `${currencySymbol(currency as Currency)}••••••`}
-            </Text>
+            {isCreditCard ? (
+              <View style={styles.creditBalanceRow}>
+                <Text
+                  style={[
+                    styles.moneyAmountText,
+                    { color: theme.textColor, flexShrink: 1 },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {accountsVisible
+                    ? money(creditBalanceDisplay, currency as Currency)
+                    : `${currencySymbol(currency as Currency)}••••••`}
+                </Text>
+                {creditBalanceLabel ? (
+                  <Text
+                    style={[
+                      styles.creditBalanceLabelText,
+                      { color: theme.subTextColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {creditBalanceLabel}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <Text
+                style={[styles.moneyAmountText, { color: theme.textColor }]}
+                numberOfLines={1}
+              >
+                {accountsVisible
+                  ? money(cleanBalance, currency as Currency)
+                  : `${currencySymbol(currency as Currency)}••••••`}
+              </Text>
+            )}
             <Text
               style={[styles.accountSubtitleText, { color: theme.subTextColor }]}
               numberOfLines={1}
@@ -878,7 +935,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    maxWidth: "82%",
+    flex: 1,
+    marginRight: 10,
+  },
+  accountTitleGroup: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    flexShrink: 1,
   },
   accountLogoBadge: {
     width: 24,
@@ -892,6 +955,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: fontWeight.semibold,
     letterSpacing: 0.2,
+  },
+  creditCardInlineLabel: {
+    fontSize: 10.5,
+    fontWeight: fontWeight.medium,
+    letterSpacing: 0.15,
+    opacity: 0.78,
+    flexShrink: 0,
   },
   defaultIndicatorBadge: {
     width: 17,
@@ -985,6 +1055,18 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     letterSpacing: -0.5,
     fontVariant: ["tabular-nums"],
+  },
+  creditBalanceRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 6,
+  },
+  creditBalanceLabelText: {
+    fontSize: 11,
+    fontWeight: fontWeight.medium,
+    letterSpacing: 0.2,
+    opacity: 0.82,
+    flexShrink: 0,
   },
   accountSubtitleText: {
     fontSize: 10,

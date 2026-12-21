@@ -16,9 +16,24 @@ import { spacing, radius, fontSize, fontWeight } from '@/constants/tokens';
 import { MascotGuide, MascotType } from '@/components/MascotGuide';
 import {
   DeferredMoment,
+  ZenoMomentKey,
   ZenoMomentLanguage,
   ZenoMomentsService,
 } from '../../services/zenoMoments';
+import type { MascotAnimationState } from '@/services/mascotRegistry';
+
+const MOMENT_ANIMATION_MAP: Partial<Record<ZenoMomentKey, MascotAnimationState>> = {
+  salary_celebration: 'income',
+  savings_achievement: 'celebration',
+  spending_reality_check: 'reviewing',
+  monthly_wrapped: 'reviewing',
+  budget_exceeded: 'concerned',
+  renewal_reminder: 'upcomingCommitments',
+  upcoming_commitments: 'upcomingCommitments',
+  subscription_spending_summary: 'expenseRecorded',
+  merchant_loyalty: 'thinking',
+  small_expense_trap: 'thinking',
+};
 
 const { width } = Dimensions.get('window');
 
@@ -54,6 +69,10 @@ export function getAiQueryForMoment(moment: DeferredMoment): string {
       return 'Show my small expenses and snack spending';
     case 'subscription_reminder':
       return 'Show my recurring subscriptions and bills';
+    case 'renewal_reminder':
+    case 'upcoming_commitments':
+    case 'subscription_spending_summary':
+      return 'Show my recurring subscriptions and bills';
     case 'savings_achievement':
       return 'How much did I save this month?';
     case 'no_spend_champion':
@@ -85,15 +104,17 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
   const router = useRouter();
   const colors = useColors();
   const [currentLang, setCurrentLang] = useState<ZenoMomentLanguage>('hinglish');
+  const [maskAmounts, setMaskAmounts] = useState<boolean>(false);
 
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (visible) {
-      // Sync language preference on show
+      // Sync language and privacy masking preferences on show
       void ZenoMomentsService.getSettings().then((s) => {
         if (s.language) setCurrentLang(s.language);
+        setMaskAmounts(!!s.maskAmounts);
       });
 
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -135,7 +156,9 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
     category: moment.category,
     count: moment.count,
     streak: moment.streakDays,
+    mask: maskAmounts,
     variationIndex: moment.variationIndex,
+    daysUntilDue: moment.daysUntilDue,
   });
 
   const handleDismiss = () => {
@@ -161,6 +184,17 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
     handleDismiss();
     if (onAction) {
       onAction();
+    } else if (moment.type === 'renewal_reminder') {
+      if (moment.subscriptionId) {
+        router.push(`/subscriptions/${moment.subscriptionId}` as any);
+      } else {
+        router.push('/subscriptions' as any);
+      }
+    } else if (
+      moment.type === 'upcoming_commitments' ||
+      moment.type === 'subscription_spending_summary'
+    ) {
+      router.push('/subscriptions' as any);
     } else {
       const query = getAiQueryForMoment(moment);
       router.push({
@@ -186,6 +220,8 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
     <Modal
       transparent
       visible={visible}
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="none"
       onRequestClose={handleDismiss}
     >
@@ -253,6 +289,8 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
           <View style={styles.mascotWrap}>
             <MascotGuide
               mascot={mascotKey}
+              animatedState={MOMENT_ANIMATION_MAP[moment.type]}
+              playing={visible}
               size={120}
               floating
               glow={false}

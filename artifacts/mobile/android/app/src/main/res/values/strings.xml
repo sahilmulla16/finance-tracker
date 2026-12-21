@@ -25,5 +25,5 @@
   <string name="quick_add_tile_description">Log an expense with Zeno</string>
   <string name="notification_listener_service_label">Zeno Smart Auto-Track</string>
   <string name="notification_listener_service_description">Detects UPI and banking transaction notifications to automatically track and categorize expenses.</string>
-  <string name="expo_runtime_version">1.0.0</string>
+  <string name="expo_runtime_version">finance-sqlite-v1</string>
 </resources>

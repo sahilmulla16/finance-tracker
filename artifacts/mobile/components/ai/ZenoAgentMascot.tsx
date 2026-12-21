@@ -2,10 +2,13 @@ import React, { useEffect, useRef } from "react";
 import { Animated, StyleSheet, View, ViewStyle, StyleProp } from "react-native";
 import { MascotGuide, MascotType } from "@/components/MascotGuide";
 import { AIMascotState } from "@/services/ai/aiTypes";
+import type { MascotAnimationState } from "@/services/mascotRegistry";
 import { useColors } from "@/hooks/useColors";
 
 interface ZenoAgentMascotProps {
   state: AIMascotState;
+  animatedState?: MascotAnimationState;
+  playing?: boolean;
   mode?: "hero" | "compact" | "mini";
   speechBubble?: string;
   disableThinkingGlow?: boolean;
@@ -14,6 +17,8 @@ interface ZenoAgentMascotProps {
 
 export function ZenoAgentMascot({
   state,
+  animatedState,
+  playing = true,
   mode = "hero",
   speechBubble,
   disableThinkingGlow = false,
@@ -90,6 +95,8 @@ export function ZenoAgentMascot({
       >
         <MascotGuide
           mascot={mascotType}
+          animatedState={animatedState}
+          playing={playing}
           size={size}
           floating={mode === "hero"}
           speechBubble={speechBubble}

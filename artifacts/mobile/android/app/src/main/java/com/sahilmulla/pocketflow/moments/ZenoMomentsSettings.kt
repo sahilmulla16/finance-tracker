@@ -22,6 +22,7 @@ object ZenoMomentsSettings {
     private const val KEY_LAST_MOMENT_TIME = "last_moment_time"
     private const val KEY_LAST_MOMENT_TYPE = "last_moment_type"
     private const val KEY_SHOWN_TXN_IDS = "shown_txn_ids"
+    private const val KEY_SHOWN_SUB_MOMENT_KEYS = "shown_sub_moment_keys"
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -157,5 +158,29 @@ object ZenoMomentsSettings {
 
     fun resetCooldown(context: Context) {
         getPrefs(context).edit().putLong(KEY_LAST_MOMENT_TIME, 0L).apply()
+    }
+
+    fun isSubscriptionMomentShown(context: Context, dedupKey: String?): Boolean {
+        if (dedupKey.isNullOrBlank()) return false
+        val set = getPrefs(context).getStringSet(KEY_SHOWN_SUB_MOMENT_KEYS, emptySet()) ?: emptySet()
+        return set.contains(dedupKey)
+    }
+
+    fun recordSubscriptionMomentShown(context: Context, type: ZenoMomentType, dedupKey: String?) {
+        val prefs = getPrefs(context)
+        val editor = prefs.edit()
+        editor.putLong(KEY_LAST_MOMENT_TIME, System.currentTimeMillis())
+        editor.putString(KEY_LAST_MOMENT_TYPE, type.key)
+        if (!dedupKey.isNullOrBlank()) {
+            val currentSet = prefs.getStringSet(KEY_SHOWN_SUB_MOMENT_KEYS, emptySet()) ?: emptySet()
+            val newSet = currentSet.toMutableSet()
+            newSet.add(dedupKey)
+            if (newSet.size > 150) {
+                editor.putStringSet(KEY_SHOWN_SUB_MOMENT_KEYS, newSet.toList().takeLast(120).toSet())
+            } else {
+                editor.putStringSet(KEY_SHOWN_SUB_MOMENT_KEYS, newSet)
+            }
+        }
+        editor.apply()
     }
 }

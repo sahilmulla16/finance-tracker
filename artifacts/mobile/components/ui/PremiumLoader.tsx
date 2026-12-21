@@ -241,7 +241,7 @@ export function PremiumLoader({
 
   if (overlay) {
     return (
-      <Modal transparent animationType="fade" visible>
+      <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" visible>
         <View
           style={[
             styles.overlayBackdrop,

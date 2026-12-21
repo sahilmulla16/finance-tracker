@@ -22,6 +22,7 @@ export type ZenoIntent =
   | 'appreciation'
   | 'small_talk'
   | 'money_architect'
+  | 'credit_card_status'
   | 'affordability'
   | 'affordability_prompt'
   | 'safe_to_spend'
@@ -667,6 +668,11 @@ function extractPurchaseItem(query: string): string | null {
   } else if (/\b(show\s*(me\s*)?those|woh\s*dikhao|those transactions)\b/i.test(qLower) && opts.prevContext?.referencedTransactionIds?.length) {
     intent = 'show_context_transactions';
     confidence = 0.95;
+  } else if (
+    /\b(credit\s*cards?|credit\s+debt|credit\s+(?:is\s+)?available|available\s+credit|credit\s+limit|highest\s+outstanding|repaid\s+this\s+month|repay\s+my\s+credit\s+card)\b/i.test(qLower)
+  ) {
+    intent = 'credit_card_status';
+    confidence = 0.96;
   } else if (
     /\b(can i afford|can i buy|can i spend|afford|kya main.*spend kar|kar sakta hu)\b/i.test(qLower) &&
     amount !== null

@@ -36,6 +36,7 @@ object ZenoOverlayManager {
     private const val TAG = "ZenoOverlayManager"
 
     private var activeOverlayView: View? = null
+    private var activeMascotView: ImageView? = null
     private var windowManager: WindowManager? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoDismissRunnable: Runnable? = null
@@ -47,6 +48,8 @@ object ZenoOverlayManager {
     private var currentCategory: String = "Shopping"
     private var currentCount: Int = 5
     private var currentStreakDays: Int = 2
+    private var currentSubscriptionId: String? = null
+    private var currentDaysUntilDue: Int? = null
 
     fun isOverlayShowing(): Boolean = activeOverlayView != null
 
@@ -66,10 +69,15 @@ object ZenoOverlayManager {
         merchant: String = "Shopping",
         category: String = "Shopping",
         count: Int = 5,
-        streakDays: Int = 2
+        streakDays: Int = 2,
+        subscriptionId: String? = null,
+        daysUntilDue: Int? = null,
+        onResult: ((Boolean) -> Unit)? = null
     ): Boolean {
-        if (!canDrawOverlays(context)) {
+        val appContext = context.applicationContext ?: context
+        if (!canDrawOverlays(appContext)) {
             Log.w(TAG, "Cannot draw overlay: SYSTEM_ALERT_WINDOW permission missing")
+            onResult?.invoke(false)
             return false
         }
 
@@ -80,17 +88,19 @@ object ZenoOverlayManager {
         currentCategory = category
         currentCount = count
         currentStreakDays = streakDays
+        currentSubscriptionId = subscriptionId
+        currentDaysUntilDue = daysUntilDue
 
         mainHandler.post {
             try {
                 // If an overlay is already active, dismiss it first
                 dismissOverlayImmediate()
 
-                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
                 windowManager = wm
 
-                val dm = context.resources.displayMetrics
-                val cardWidth = Math.min((dm.widthPixels * 0.85).toInt(), dpToPx(context, 336))
+                val dm = appContext.resources.displayMetrics
+                val cardWidth = Math.min((dm.widthPixels * 0.85).toInt(), dpToPx(appContext, 336))
 
                 val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -122,7 +132,8 @@ object ZenoOverlayManager {
                     category = currentCategory,
                     count = currentCount,
                     streakDays = currentStreakDays,
-                    maskAmounts = maskAmounts
+                    maskAmounts = maskAmounts,
+                    daysUntilDue = currentDaysUntilDue
                 )
 
                 // Root Container
@@ -142,7 +153,7 @@ object ZenoOverlayManager {
                     val bgDrawable = GradientDrawable().apply {
                         setColor(Color.parseColor("#171A18")) // Canonical Zeno card background
                         cornerRadius = dpToPx(context, 28).toFloat() // radius.hero
-                        setStroke(dpToPx(context, 1.5f), Color.parseColor("#4D3DDC97")) // 30% primary emerald border
+                        setStroke((1.5f * context.resources.displayMetrics.density).toInt(), Color.parseColor("#4D3DDC97")) // 30% primary emerald border
                     }
                     background = bgDrawable
                     elevation = dpToPx(context, 16).toFloat()
@@ -222,7 +233,8 @@ object ZenoOverlayManager {
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
-                ZenoMascotLoader.loadMascotInto(mascotView, currentContent.mascotEmotion)
+                activeMascotView = mascotView
+                ZenoMascotLoader.loadMomentMascotInto(mascotView, currentType, currentContent.mascotEmotion)
                 cardLayout.addView(mascotView)
 
                 // 3. Headline Title (Bold Zeno Typography)
@@ -378,12 +390,14 @@ object ZenoOverlayManager {
                             category = currentCategory,
                             count = currentCount,
                             streakDays = currentStreakDays,
-                            maskAmounts = ZenoMomentsSettings.isMaskAmountsEnabled(context)
+                            maskAmounts = ZenoMomentsSettings.isMaskAmountsEnabled(context),
+                            daysUntilDue = currentDaysUntilDue
                         )
                         titleView.text = currentContent.title
                         dismissBtn.text = currentContent.dismissLabel
                         primaryCtaBtn.text = "${currentContent.primaryCta} →"
-                        ZenoMascotLoader.loadMascotInto(mascotView, currentContent.mascotEmotion)
+                        activeMascotView = mascotView
+                ZenoMascotLoader.loadMomentMascotInto(mascotView, currentType, currentContent.mascotEmotion)
 
                         scheduleAutoDismiss(10000) // Give user 10s to read after switching
                         true
@@ -426,8 +440,10 @@ object ZenoOverlayManager {
 
                 // Auto Dismiss after 8.5 seconds
                 scheduleAutoDismiss(8500)
+                onResult?.invoke(true)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to show WindowManager overlay", e)
+                onResult?.invoke(false)
             }
         }
         return true
@@ -491,6 +507,8 @@ object ZenoOverlayManager {
 
     private fun dismissOverlayImmediate() {
         resetAutoDismissTimer()
+        ZenoMascotLoader.stopAndRelease(activeMascotView)
+        activeMascotView = null
         activeOverlayView?.let { v ->
             try {
                 windowManager?.removeView(v)
@@ -503,8 +521,18 @@ object ZenoOverlayManager {
 
     private fun launchZenoApp(context: Context) {
         try {
+            val deepLinkUri = when (currentType) {
+                ZenoMomentType.RENEWAL_REMINDER -> {
+                    val subId = currentSubscriptionId
+                    if (!subId.isNullOrBlank()) "zeno://subscriptions/$subId" else "zeno://subscriptions"
+                }
+                ZenoMomentType.UPCOMING_COMMITMENTS,
+                ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY -> "zeno://subscriptions"
+                else -> "zeno://spending"
+            }
+
             // First try deep link
-            val deepLinkIntent = Intent(Intent.ACTION_VIEW, Uri.parse("zeno://spending")).apply {
+            val deepLinkIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUri)).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             if (deepLinkIntent.resolveActivity(context.packageManager) != null) {
@@ -515,7 +543,7 @@ object ZenoOverlayManager {
             // Fallback to launch intent
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("route", "/(tabs)/expenses")
+                putExtra("route", if (deepLinkUri.startsWith("zeno://subscriptions")) "/subscriptions" else "/(tabs)/expenses")
             }
             if (launchIntent != null) {
                 context.startActivity(launchIntent)

@@ -14,6 +14,7 @@ import {
   UserEntitlement,
   SendOtpResult,
   VerifyOtpResult,
+  GoogleSignInAuthResult,
   FeatureKey,
   FeatureAccessResult,
   checkFeatureAccess as checkAccess,
@@ -31,6 +32,7 @@ export interface AuthContextValue {
   isLoading: boolean;
   sendOTP: (email: string) => Promise<SendOtpResult>;
   verifyOTP: (email: string, token: string) => Promise<VerifyOtpResult>;
+  signInWithGoogle: () => Promise<GoogleSignInAuthResult>;
   continueAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -48,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const authGeneration = useRef(0);
+  const googleSignInLockRef = useRef(false);
 
   // Load and refresh user profile and entitlement for authenticated users
   const loadUserData = useCallback(async (currentSession: Session | null) => {
@@ -178,6 +181,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadUserData],
   );
 
+  const signInWithGoogle = useCallback(async (): Promise<GoogleSignInAuthResult> => {
+    if (googleSignInLockRef.current) {
+      return {
+        success: false,
+        session: null,
+        user: null,
+        error: "Google Sign-In is already in progress.",
+      };
+    }
+
+    googleSignInLockRef.current = true;
+    try {
+      const res = await authService.signInWithGoogle();
+      if (res.success && res.session) {
+        await authService.clearGuestSession();
+        setSession(res.session);
+        setUser(res.user || null);
+        setAccessState("authenticated");
+        await loadUserData(res.session);
+      }
+      return res;
+    } finally {
+      googleSignInLockRef.current = false;
+    }
+  }, [loadUserData]);
+
   const continueAsGuest = useCallback(async () => {
     authGeneration.current++;
     await authService.continueAsGuest();
@@ -226,6 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading,
     sendOTP,
     verifyOTP,
+    signInWithGoogle,
     continueAsGuest,
     signOut,
     refreshProfile,

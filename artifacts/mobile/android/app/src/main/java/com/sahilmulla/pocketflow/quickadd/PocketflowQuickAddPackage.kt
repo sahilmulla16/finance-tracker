@@ -12,6 +12,7 @@ class PocketflowQuickAddPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
         return listOf(
             PocketflowQuickAddModule(reactContext),
+            FinancialRepositoryModule(reactContext),
             ZenoMomentsModule(reactContext)
         )
     }

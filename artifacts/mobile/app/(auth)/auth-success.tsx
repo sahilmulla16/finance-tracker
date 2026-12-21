@@ -19,9 +19,10 @@ export default function AuthSuccessScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const { onboardingState } = useFinance();
-  const params = useLocalSearchParams<{ isNewUser?: string; isGuest?: string }>();
+  const params = useLocalSearchParams<{ isNewUser?: string; isGuest?: string; provider?: string }>();
 
   const isGuest = params.isGuest === "true";
+  const isGoogle = params.provider === "google";
   const isNewUser = params.isNewUser === "true" || !onboardingState.completed;
 
   // Animation values
@@ -94,7 +95,9 @@ export default function AuthSuccessScreen() {
         <Text style={[styles.subtitle, { color: colors.fgMuted }]}>
           {isGuest
             ? "Your offline guest vault is ready. Welcome to Zeno."
-            : "Your email has been verified. Welcome to Zeno."}
+            : isGoogle
+              ? "Your Google account is connected. Welcome to Zeno."
+              : "Your email has been verified. Welcome to Zeno."}
         </Text>
       </View>
 

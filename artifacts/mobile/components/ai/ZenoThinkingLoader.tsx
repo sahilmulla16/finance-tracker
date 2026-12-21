@@ -9,19 +9,35 @@ import { radius, spacing } from '@/constants/tokens';
 export function useProgressiveWords(
   fullText: string,
   animate: boolean,
+  onComplete?: () => void,
 ): string {
   const [visibleText, setVisibleText] = useState(animate ? '' : fullText);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const completedForTextRef = useRef<string | null>(animate ? null : fullText);
 
   useEffect(() => {
+    const fireComplete = () => {
+      if (completedForTextRef.current !== fullText) {
+        completedForTextRef.current = fullText;
+        onCompleteRef.current?.();
+      }
+    };
+
     if (!animate) {
       setVisibleText(fullText);
+      fireComplete();
       return;
     }
+
     const tokens = fullText.split(/(\s+)/);
     if (tokens.length <= 8) {
       setVisibleText(fullText);
+      fireComplete();
       return;
     }
+
+    completedForTextRef.current = null;
     let idx = 0;
     const chunkSize = Math.max(4, Math.ceil(tokens.length / 8));
     setVisibleText(tokens.slice(0, chunkSize).join(''));
@@ -32,6 +48,7 @@ export function useProgressiveWords(
       if (idx >= tokens.length) {
         setVisibleText(fullText);
         clearInterval(timer);
+        fireComplete();
       } else {
         setVisibleText(tokens.slice(0, idx).join(''));
       }
@@ -56,38 +73,48 @@ export function FadeUpEntrance({
   children: React.ReactNode;
 }) {
   const hasAnimatedRef = useRef(!animate);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
   const opacity = useRef(new Animated.Value(animate ? 0 : 1)).current;
-  const translateY = useRef(new Animated.Value(animate ? 5 : 0)).current;
+  const translateY = useRef(new Animated.Value(animate ? 4 : 0)).current;
 
-  useEffect(() => {
-    if (!animate || hasAnimatedRef.current) {
-      opacity.setValue(1);
-      translateY.setValue(0);
-      return;
-    }
+  const startEntrance = React.useCallback(() => {
+    if (!animate || hasAnimatedRef.current) return;
     hasAnimatedRef.current = true;
-    const anim = Animated.parallel([
+    animRef.current = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 240,
+        duration: 200,
         delay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 240,
+        duration: 200,
         delay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]);
-    anim.start();
-    return () => anim.stop();
+    animRef.current.start();
   }, [animate, delay, opacity, translateY]);
 
+  useEffect(() => {
+    if (!animate) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+    }
+    return () => {
+      animRef.current?.stop();
+    };
+  }, [animate, opacity, translateY]);
+
   return (
-    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+    <Animated.View
+      needsOffscreenAlphaCompositing
+      onLayout={startEntrance}
+      style={{ opacity, transform: [{ translateY }] }}
+    >
       {children}
     </Animated.View>
   );

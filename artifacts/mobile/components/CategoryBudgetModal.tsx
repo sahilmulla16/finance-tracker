@@ -54,10 +54,25 @@ export function CategoryBudgetModal({
     if (visible) {
       const state: Record<string, string> = {};
       categories.forEach((cat) => {
-        if (initialBudgets[cat.name] && initialBudgets[cat.name] > 0) {
-          state[cat.name] = String(initialBudgets[cat.name]);
-        } else {
-          state[cat.name] = "";
+        const directVal = initialBudgets[cat.name];
+        const matchedKey =
+          directVal && directVal > 0
+            ? cat.name
+            : Object.keys(initialBudgets).find(
+                (k) =>
+                  k.toLowerCase() === cat.name.toLowerCase() &&
+                  initialBudgets[k] > 0,
+              );
+        const val = matchedKey ? initialBudgets[matchedKey] : 0;
+        state[cat.name] = val > 0 ? String(val) : "";
+      });
+      // Preserve any custom category budgets not in the canonical categories list
+      Object.entries(initialBudgets).forEach(([key, val]) => {
+        const exists = categories.some(
+          (c) => c.name.toLowerCase() === key.toLowerCase(),
+        );
+        if (!exists && val > 0) {
+          state[key] = String(val);
         }
       });
       setLocalBudgets(state);
@@ -177,7 +192,7 @@ export function CategoryBudgetModal({
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.modalTitle, { color: colors.fg }]}>
-                Advanced Budget Controls
+                Manage Budgets
               </Text>
               <Text style={[styles.modalSub, { color: colors.fgMuted }]}>
                 Set tailored limits per category
@@ -301,6 +316,8 @@ export function CategoryBudgetModal({
           <ScrollView
             style={styles.categoryList}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
           >
             {categories.map((cat) => {
               const currentSpend = categoryExpenses[cat.name] || 0;

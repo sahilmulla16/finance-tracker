@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   AppState,
   AppStateStatus,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -21,15 +22,28 @@ import { ZenoMomentsService } from '@/services/zenoMoments';
 export default function ZenoMomentsPermissionScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [, setHasPermission] = useState(false);
+  const params = useLocalSearchParams<{ fromOnboarding?: string }>();
+  const fromOnboarding = params.fromOnboarding === 'true';
+  const [hasPermission, setHasPermission] = useState(false);
 
   const checkPermission = useCallback(async () => {
     const granted = await ZenoMomentsService.isOverlayPermissionGranted();
     setHasPermission(granted);
     if (granted) {
-      router.replace('/zeno-moments');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (fromOnboarding) {
+        setTimeout(() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace('/zeno-moments');
+          }
+        }, 650);
+      } else {
+        router.replace('/zeno-moments');
+      }
     }
-  }, []);
+  }, [fromOnboarding]);
 
   useEffect(() => {
     void checkPermission();
@@ -41,13 +55,49 @@ export default function ZenoMomentsPermissionScreen() {
     return () => sub.remove();
   }, [checkPermission]);
 
+  const openOverlaySettings = async () => {
+    try {
+      await ZenoMomentsService.requestOverlayPermission();
+    } catch {
+      Alert.alert(
+        'Unable to Open Settings',
+        'Please open Android Settings > Apps > Zeno Finance > Display over other apps to enable this permission.',
+      );
+    }
+  };
+
   const handleEnable = async () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (Platform.OS === 'android') {
-      await ZenoMomentsService.requestOverlayPermission();
-    } else {
+    if (Platform.OS !== 'android') {
       router.replace('/zeno-moments');
+      return;
     }
+
+    const alreadyGranted = await ZenoMomentsService.isOverlayPermissionGranted();
+    if (alreadyGranted) {
+      setHasPermission(true);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (fromOnboarding && router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/zeno-moments');
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Enable Zeno Moments',
+      "Allow Zeno to display helpful spending insights while you're using other apps.\n\nSelect Zeno Finance and enable Allow display over other apps.",
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Allow',
+          onPress: () => {
+            void openOverlaySettings();
+          },
+        },
+      ],
+    );
   };
 
   const handleDismiss = () => {
@@ -162,7 +212,9 @@ export default function ZenoMomentsPermissionScreen() {
           ]}
         >
           <Feather name="check-circle" size={18} color="#0A110D" style={{ marginRight: 8 }} />
-          <Text style={styles.primaryButtonText}>Enable Floating Moments</Text>
+          <Text style={styles.primaryButtonText}>
+            {hasPermission ? 'Zeno Moments Enabled' : 'Enable Zeno Moments'}
+          </Text>
         </Pressable>
 
         <Pressable

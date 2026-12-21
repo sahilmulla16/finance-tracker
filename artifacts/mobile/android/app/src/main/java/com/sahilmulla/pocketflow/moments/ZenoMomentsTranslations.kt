@@ -21,7 +21,8 @@ object ZenoMomentsTranslations {
         count: Int = 5,
         streakDays: Int = 2,
         maskAmounts: Boolean = false,
-        variationIndex: Int? = null
+        variationIndex: Int? = null,
+        daysUntilDue: Int? = null
     ): MomentContent {
         val lang = when (language.lowercase().trim()) {
             "hi", "hindi" -> "hi"
@@ -428,6 +429,278 @@ object ZenoMomentsTranslations {
                     title = "📊 Zeno Monthly Wrapped taiyaar hai!",
                     description = "Mahine bhar ka pura hisaab ready hai! Dekhein kahan gayi salary aur kitni hui bachat!",
                     primaryCta = "Explore Wrapped",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "celebrating"
+                )
+            }
+
+            ZenoMomentType.BILL_DUE_SOON -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "🗓️ क्रेडिट कार्ड बिल जल्द देय है",
+                    description = if (maskAmounts)
+                        "$merchant कार्ड का बिल जल्द देय है। रिकॉर्ड अपडेट करने के लिए भुगतान दर्ज करें।"
+                    else
+                        "$merchant कार्ड का $effectiveAmount बिल जल्द देय है।",
+                    primaryCta = "कार्ड देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "thinking"
+                )
+                "en" -> MomentContent(
+                    title = "🗓️ Credit card bill due soon",
+                    description = if (maskAmounts)
+                        "Your $merchant bill is due soon. Open the card to review or record your payment."
+                    else
+                        "$effectiveAmount due soon on $merchant. Open the card to review or record payment.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "thinking"
+                )
+                else -> MomentContent(
+                    title = "🗓️ Credit card bill jaldi due hai",
+                    description = if (maskAmounts)
+                        "$merchant ka bill jaldi due hai. Record karne ke liye card dekhein."
+                    else
+                        "$merchant ka $effectiveAmount bill jaldi due hai.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "thinking"
+                )
+            }
+
+            ZenoMomentType.BILL_DUE_TODAY -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "⏰ आज क्रेडिट कार्ड बिल देय है",
+                    description = if (maskAmounts)
+                        "आज $merchant कार्ड के बिल की अंतिम तिथि है।"
+                    else
+                        "$merchant कार्ड का $effectiveAmount बिल आज देय है।",
+                    primaryCta = "भुगतान दर्ज करें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "shocked"
+                )
+                "en" -> MomentContent(
+                    title = "⏰ Credit card bill due today",
+                    description = if (maskAmounts)
+                        "Your $merchant bill is due today."
+                    else
+                        "$effectiveAmount due today on $merchant.",
+                    primaryCta = "Record Payment",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "shocked"
+                )
+                else -> MomentContent(
+                    title = "⏰ Aaj credit card bill due hai",
+                    description = if (maskAmounts)
+                        "$merchant ka bill aaj due hai."
+                    else
+                        "$merchant ka $effectiveAmount bill aaj due hai.",
+                    primaryCta = "Record Payment",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "shocked"
+                )
+            }
+
+            ZenoMomentType.CREDIT_USAGE_ALERT -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "⚠️ क्रेडिट लिमिट का अधिक उपयोग",
+                    description = if (maskAmounts)
+                        "$merchant कार्ड पर क्रेडिट उपयोग अधिक है। संतुलन बनाए रखने के लिए सीमा जांचें।"
+                    else
+                        "$merchant कार्ड पर $effectiveAmount बकाया है। क्रेडिट उपयोग अधिक है।",
+                    primaryCta = "कार्ड देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "shocked"
+                )
+                "en" -> MomentContent(
+                    title = "⚠️ High credit utilization",
+                    description = if (maskAmounts)
+                        "Credit usage on $merchant is running high. Review your balance and limit."
+                    else
+                        "$effectiveAmount outstanding on $merchant. Credit utilization is high.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "shocked"
+                )
+                else -> MomentContent(
+                    title = "⚠️ Credit usage high hai",
+                    description = if (maskAmounts)
+                        "$merchant par credit usage high chal raha hai."
+                    else
+                        "$merchant par $effectiveAmount outstanding hai — credit limit check karein.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "shocked"
+                )
+            }
+
+            ZenoMomentType.BILL_CLEARED -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "🎉 क्रेडिट कार्ड बिल चुकता!",
+                    description = "$merchant कार्ड का वर्तमान स्टेटमेंट बिल पूरी तरह चुकता हो गया है।",
+                    primaryCta = "कार्ड देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "celebrating"
+                )
+                "en" -> MomentContent(
+                    title = "🎉 Credit card bill cleared!",
+                    description = "Your current statement balance on $merchant is fully cleared.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "celebrating"
+                )
+                else -> MomentContent(
+                    title = "🎉 Credit card bill clear ho gaya!",
+                    description = "$merchant ka current statement bill poora clear ho gaya hai.",
+                    primaryCta = "View Card",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "celebrating"
+                )
+            }
+
+            ZenoMomentType.STATEMENT_DETECTED -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "📄 नया क्रेडिट कार्ड स्टेटमेंट",
+                    description = if (maskAmounts)
+                        "$merchant कार्ड के लिए नया स्टेटमेंट मिला है।"
+                    else
+                        "$merchant कार्ड का $effectiveAmount का नया स्टेटमेंट मिला है।",
+                    primaryCta = "स्टेटमेंट देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "happy"
+                )
+                "en" -> MomentContent(
+                    title = "📄 New credit card statement",
+                    description = if (maskAmounts)
+                        "A new statement was detected for $merchant."
+                    else
+                        "New statement of $effectiveAmount detected for $merchant.",
+                    primaryCta = "View Statement",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "happy"
+                )
+                else -> MomentContent(
+                    title = "📄 Naya credit card statement",
+                    description = if (maskAmounts)
+                        "$merchant ke liye naya statement detect hua hai."
+                    else
+                        "$merchant ka $effectiveAmount ka naya statement detect hua hai.",
+                    primaryCta = "View Statement",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "happy"
+                )
+            }
+
+            ZenoMomentType.RENEWAL_REMINDER -> {
+                val whenEn = when (daysUntilDue) {
+                    0 -> "today"
+                    1 -> "tomorrow"
+                    else -> "in ${daysUntilDue ?: 1} days"
+                }
+                val whenHi = when (daysUntilDue) {
+                    0 -> "आज"
+                    1 -> "कल"
+                    else -> "अगले ${daysUntilDue ?: 1} दिनों में"
+                }
+                val whenHinglish = when (daysUntilDue) {
+                    0 -> "aaj"
+                    1 -> "kal"
+                    else -> "agle ${daysUntilDue ?: 1} dinon mein"
+                }
+                when (lang) {
+                    "hi" -> MomentContent(
+                        title = if (daysUntilDue == 0) "आज रिन्यूअल है!" else "कल रिन्यू हो रहा है!",
+                        description = if (maskAmounts)
+                            "आपका $merchant सब्सक्रिप्शन $whenHi रिन्यू होने वाला है।"
+                        else
+                            "आपका $merchant सब्सक्रिप्शन $whenHi $effectiveAmount के लिए रिन्यू होगा।",
+                        primaryCta = "रिन्यूअल देखें",
+                        dismissLabel = "हटाएं",
+                        mascotEmotion = "worried"
+                    )
+                    "en" -> MomentContent(
+                        title = if (daysUntilDue == 0) "Renewing today!" else "Renewing tomorrow!",
+                        description = if (maskAmounts)
+                            "Your $merchant subscription is scheduled to renew $whenEn."
+                        else
+                            "Your $merchant subscription renews $whenEn for $effectiveAmount.",
+                        primaryCta = "View Renewal",
+                        dismissLabel = "Dismiss",
+                        mascotEmotion = "worried"
+                    )
+                    else -> MomentContent(
+                        title = if (daysUntilDue == 0) "Aaj renewal hai!" else "Kal renew ho raha hai!",
+                        description = if (maskAmounts)
+                            "Aapka $merchant subscription $whenHinglish renew hone wala hai."
+                        else
+                            "Aapka $merchant subscription $whenHinglish $effectiveAmount ke liye renew hoga.",
+                        primaryCta = "View Renewal",
+                        dismissLabel = "Dismiss",
+                        mascotEmotion = "worried"
+                    )
+                }
+            }
+
+            ZenoMomentType.UPCOMING_COMMITMENTS -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "आगे की योजना बनाएं!",
+                    description = if (maskAmounts)
+                        "इस सप्ताह आपके $count आगामी सब्सक्रिप्शन रिन्यूअल शेड्यूल हैं।"
+                    else
+                        "इस सप्ताह आपके $count आगामी सब्सक्रिप्शन रिन्यूअल ($effectiveAmount) शेड्यूल हैं।",
+                    primaryCta = "आगामी रिन्यूअल देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "thinking"
+                )
+                "en" -> MomentContent(
+                    title = "Plan ahead!",
+                    description = if (maskAmounts)
+                        "You have $count upcoming renewals scheduled this week."
+                    else
+                        "You have $count upcoming renewals worth $effectiveAmount scheduled this week.",
+                    primaryCta = "View Upcoming Renewals",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "thinking"
+                )
+                else -> MomentContent(
+                    title = "Aage ka plan bana lo!",
+                    description = if (maskAmounts)
+                        "Is hafte aapke $count upcoming renewals scheduled hain."
+                    else
+                        "Is hafte aapke $count upcoming renewals scheduled hain ($effectiveAmount total).",
+                    primaryCta = "View Upcoming Renewals",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "thinking"
+                )
+            }
+
+            ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY -> when (lang) {
+                "hi" -> MomentContent(
+                    title = "आपके सब्सक्रिप्शन, एक नज़र में।",
+                    description = if (maskAmounts)
+                        "इस महीने आपने $count सब्सक्रिप्शन पर भुगतान रिकॉर्ड किए हैं।"
+                    else
+                        "इस महीने आपने $count सब्सक्रिप्शन पर $effectiveAmount खर्च किए हैं।",
+                    primaryCta = "सब्सक्रिप्शन देखें",
+                    dismissLabel = "हटाएं",
+                    mascotEmotion = "celebrating"
+                )
+                "en" -> MomentContent(
+                    title = "Your subscriptions, in sight.",
+                    description = if (maskAmounts)
+                        "You've recorded payments across $count subscriptions this month."
+                    else
+                        "You've spent $effectiveAmount across $count subscriptions this month.",
+                    primaryCta = "View Subscriptions",
+                    dismissLabel = "Dismiss",
+                    mascotEmotion = "celebrating"
+                )
+                else -> MomentContent(
+                    title = "Aapke subscriptions, ek nazar mein.",
+                    description = if (maskAmounts)
+                        "Is mahine aapne $count subscriptions par recorded payments kiye."
+                    else
+                        "Is mahine aapne $count subscriptions par $effectiveAmount spend kiye hain.",
+                    primaryCta = "View Subscriptions",
                     dismissLabel = "Dismiss",
                     mascotEmotion = "celebrating"
                 )

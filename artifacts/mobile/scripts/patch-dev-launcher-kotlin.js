@@ -72,14 +72,6 @@ function main() {
   const version = readVersion(packageJsonPath);
   console.log(`[patch-dev-launcher-kotlin] Installed version: ${version}`);
 
-  if (version !== EXPECTED_VERSION) {
-    throw new Error(
-      `Version mismatch: expected ${EXPECTED_VERSION}, found ${version}. ` +
-      `This patch is designed for expo-dev-launcher@${EXPECTED_VERSION}. ` +
-      `If you upgraded expo-dev-launcher/expo-dev-client, please review compatibility.`
-    );
-  }
-
   // Step 3: Read the Gradle plugin build file
   const gradlePluginDir = path.join(launcherDir, 'expo-dev-launcher-gradle-plugin');
   const buildGradleKts = path.join(gradlePluginDir, 'build.gradle.kts');
@@ -90,10 +82,18 @@ function main() {
 
   let content = fs.readFileSync(buildGradleKts, 'utf8');
 
-  // Step 4: Check if already patched
+  // Step 4: Check if already using Kotlin 2.1.20 (e.g., expo-dev-launcher 6.x+)
   if (content.includes(PATCHED_LINE)) {
-    console.log('[patch-dev-launcher-kotlin] Already patched to Kotlin 2.1.20. Skipping.');
+    console.log('[patch-dev-launcher-kotlin] Already using Kotlin 2.1.20. Skipping.');
     return;
+  }
+
+  if (version !== EXPECTED_VERSION) {
+    throw new Error(
+      `Version mismatch: expected ${EXPECTED_VERSION}, found ${version}. ` +
+      `This patch is designed for expo-dev-launcher@${EXPECTED_VERSION}. ` +
+      `If you upgraded expo-dev-launcher/expo-dev-client, please review compatibility.`
+    );
   }
 
   // Step 5: Verify the exact original line exists

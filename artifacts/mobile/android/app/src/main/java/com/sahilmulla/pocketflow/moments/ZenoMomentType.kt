@@ -15,7 +15,15 @@ enum class ZenoMomentType(val key: String, val defaultMascot: String) {
     SAVINGS_ACHIEVEMENT("savings_achievement", "celebrating"),
     NO_SPEND_CHAMPION("no_spend_champion", "proud"),
     MERCHANT_LOYALTY("merchant_loyalty", "funny"),
-    MONTHLY_WRAPPED("monthly_wrapped", "celebrating");
+    MONTHLY_WRAPPED("monthly_wrapped", "celebrating"),
+    BILL_DUE_SOON("bill_due_soon", "worried"),
+    BILL_DUE_TODAY("bill_due_today", "worried"),
+    CREDIT_USAGE_ALERT("credit_usage_alert", "shocked"),
+    BILL_CLEARED("bill_cleared", "celebrating"),
+    STATEMENT_DETECTED("statement_detected", "happy"),
+    RENEWAL_REMINDER("renewal_reminder", "worried"),
+    UPCOMING_COMMITMENTS("upcoming_commitments", "thinking"),
+    SUBSCRIPTION_SPENDING_SUMMARY("subscription_spending_summary", "celebrating");
 
     companion object {
         fun fromKey(key: String): ZenoMomentType {

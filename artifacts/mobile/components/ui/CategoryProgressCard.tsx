@@ -50,6 +50,7 @@ export type CategoryProgressCardProps = {
   onPress?: () => void;
   onLongPress?: () => void;
   onAddPress?: () => void;
+  onEditPress?: () => void;
   width?: number;
 };
 
@@ -66,6 +67,7 @@ export function CategoryProgressCard({
   onPress,
   onLongPress,
   onAddPress,
+  onEditPress,
   width = 170,
 }: CategoryProgressCardProps) {
   const colors = useColors();
@@ -335,6 +337,23 @@ export function CategoryProgressCard({
         </View>
 
         <View style={styles.topRightCol}>
+          {onEditPress && (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onEditPress();
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${title} budget`}
+              style={({ pressed }) => [
+                styles.editMenuBtn,
+                { opacity: pressed ? 0.55 : 1 },
+              ]}
+            >
+              <Feather name="more-vertical" size={16} color={colors.fgMuted} />
+            </Pressable>
+          )}
           {onAddPress && (
             <Pressable
               onPress={(e) => {
@@ -436,6 +455,14 @@ const styles = StyleSheet.create({
   topRightCol: {
     alignItems: "flex-end",
     gap: 6,
+  },
+  editMenuBtn: {
+    width: 24,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: -4,
+    marginTop: -2,
   },
   countdownBadge: {
     flexDirection: "row",

@@ -14,7 +14,10 @@ export type ZenoMomentKey =
   | 'savings_achievement'
   | 'no_spend_champion'
   | 'merchant_loyalty'
-  | 'monthly_wrapped';
+  | 'monthly_wrapped'
+  | 'renewal_reminder'
+  | 'upcoming_commitments'
+  | 'subscription_spending_summary';
 
 export type ZenoMomentLanguage = 'hinglish' | 'en' | 'hi';
 export type ZenoMomentPersonality = 'funny' | 'supportive' | 'balanced';
@@ -46,6 +49,8 @@ export interface DeferredMoment {
   timestamp: number;
   transactionId?: string;
   variationIndex?: number;
+  subscriptionId?: string;
+  daysUntilDue?: number;
 }
 
 export interface MomentContent {
@@ -63,6 +68,7 @@ export type MomentContentGenerator = (params: {
   count: number;
   streak: number;
   mask: boolean;
+  daysUntilDue?: number;
 }) => MomentContent;
 
 export type MomentContentEntry = MomentContentGenerator | MomentContentGenerator[];
@@ -849,6 +855,200 @@ export const MOMENT_TITLES_AND_DESCRIPTIONS: Record<
       }),
     ],
   },
+  renewal_reminder: {
+    hinglish: [
+      ({ amount, merchant, mask, daysUntilDue }) => {
+        const when =
+          daysUntilDue === 0
+            ? 'aaj'
+            : daysUntilDue === 1
+            ? 'kal'
+            : `agle ${daysUntilDue ?? 1} dinon mein`;
+        return {
+          title: daysUntilDue === 0 ? 'Aaj renewal hai!' : 'Kal renew ho raha hai!',
+          description: mask
+            ? `Aapka ${merchant} subscription ${when} renew hone wala hai.`
+            : `Aapka ${merchant} subscription ${when} ${amount} ke liye renew hoga.`,
+          primaryCta: 'View Renewal',
+          dismissLabel: 'Dismiss',
+          mascotEmotion: 'worried',
+        };
+      },
+      ({ amount, merchant, mask, daysUntilDue }) => {
+        const when = daysUntilDue === 0 ? 'aaj' : daysUntilDue === 1 ? 'kal' : 'jald hi';
+        return {
+          title: 'Ek chhota sa heads-up!',
+          description: mask
+            ? `${merchant} ka scheduled renewal ${when} hai.`
+            : `${merchant} subscription ${when} ${amount} par renew hone ke liye scheduled hai.`,
+          primaryCta: 'View Renewal',
+          dismissLabel: 'Dismiss',
+          mascotEmotion: 'worried',
+        };
+      },
+    ],
+    en: [
+      ({ amount, merchant, mask, daysUntilDue }) => {
+        const when =
+          daysUntilDue === 0
+            ? 'today'
+            : daysUntilDue === 1
+            ? 'tomorrow'
+            : `in ${daysUntilDue ?? 1} days`;
+        return {
+          title: daysUntilDue === 0 ? 'Renewing today!' : 'Renewing tomorrow!',
+          description: mask
+            ? `Your ${merchant} subscription is scheduled to renew ${when}.`
+            : `Your ${merchant} subscription renews ${when} for ${amount}.`,
+          primaryCta: 'View Renewal',
+          dismissLabel: 'Dismiss',
+          mascotEmotion: 'worried',
+        };
+      },
+      ({ amount, merchant, mask, daysUntilDue }) => {
+        const when =
+          daysUntilDue === 0
+            ? 'today'
+            : daysUntilDue === 1
+            ? 'tomorrow'
+            : `in ${daysUntilDue ?? 1} days`;
+        return {
+          title: 'A little heads-up!',
+          description: mask
+            ? `Your ${merchant} subscription is scheduled to renew ${when}.`
+            : `Your ${merchant} subscription is scheduled to renew ${when} for ${amount}.`,
+          primaryCta: 'View Renewal',
+          dismissLabel: 'Dismiss',
+          mascotEmotion: 'worried',
+        };
+      },
+    ],
+    hi: [
+      ({ amount, merchant, mask, daysUntilDue }) => {
+        const when =
+          daysUntilDue === 0
+            ? 'आज'
+            : daysUntilDue === 1
+            ? 'कल'
+            : `अगले ${daysUntilDue ?? 1} दिनों में`;
+        return {
+          title: daysUntilDue === 0 ? 'आज रिन्यूअल है!' : 'कल रिन्यू हो रहा है!',
+          description: mask
+            ? `आपका ${merchant} सब्सक्रिप्शन ${when} रिन्यू होने वाला है।`
+            : `आपका ${merchant} सब्सक्रिप्शन ${when} ${amount} के लिए रिन्यू होगा।`,
+          primaryCta: 'रिन्यूअल देखें',
+          dismissLabel: 'हटाएं',
+          mascotEmotion: 'worried',
+        };
+      },
+    ],
+  },
+  upcoming_commitments: {
+    hinglish: [
+      ({ amount, count, mask }) => ({
+        title: 'Aage ka plan bana lo!',
+        description: mask
+          ? `Is hafte aapke ${count} upcoming renewals scheduled hain.`
+          : `Is hafte aapke ${count} upcoming renewals scheduled hain (${amount} total).`,
+        primaryCta: 'View Upcoming Renewals',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'thinking',
+      }),
+      ({ amount, count, mask }) => ({
+        title: 'Aane wale 7 din!',
+        description: mask
+          ? `Agle 7 dinon mein ${count} subscription renewals scheduled hain.`
+          : `Agle 7 dinon mein ${amount} ke ${count} subscription payments scheduled hain.`,
+        primaryCta: 'View Upcoming Renewals',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'thinking',
+      }),
+    ],
+    en: [
+      ({ amount, count, mask }) => ({
+        title: 'Plan ahead!',
+        description: mask
+          ? `You have ${count} upcoming renewals scheduled this week.`
+          : `You have ${count} upcoming renewals worth ${amount} scheduled this week.`,
+        primaryCta: 'View Upcoming Renewals',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'thinking',
+      }),
+      ({ amount, count, mask }) => ({
+        title: "What's coming up?",
+        description: mask
+          ? `${count} subscription renewals are scheduled over the next 7 days.`
+          : `${amount} in scheduled subscription payments are coming up over the next 7 days.`,
+        primaryCta: 'View Upcoming Renewals',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'thinking',
+      }),
+    ],
+    hi: [
+      ({ amount, count, mask }) => ({
+        title: 'आगे की योजना बनाएं!',
+        description: mask
+          ? `इस सप्ताह आपके ${count} आगामी सब्सक्रिप्शन रिन्यूअल शेड्यूल हैं।`
+          : `इस सप्ताह आपके ${count} आगामी सब्सक्रिप्शन रिन्यूअल (${amount}) शेड्यूल हैं।`,
+        primaryCta: 'आगामी रिन्यूअल देखें',
+        dismissLabel: 'हटाएं',
+        mascotEmotion: 'thinking',
+      }),
+    ],
+  },
+  subscription_spending_summary: {
+    hinglish: [
+      ({ amount, count, mask }) => ({
+        title: 'Aapke subscriptions, ek nazar mein.',
+        description: mask
+          ? `Is mahine aapne ${count} subscriptions par recorded payments kiye.`
+          : `Is mahine aapne ${count} subscriptions par ${amount} spend kiye hain.`,
+        primaryCta: 'View Subscriptions',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'celebrating',
+      }),
+      ({ amount, count, mask }) => ({
+        title: 'Ek quick monthly recap.',
+        description: mask
+          ? `Is mahine ${count} subscriptions ke payments record hue hain.`
+          : `Is mahine aapke recorded subscription payments total ${amount} hain.`,
+        primaryCta: 'View Subscriptions',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'celebrating',
+      }),
+    ],
+    en: [
+      ({ amount, count, mask }) => ({
+        title: 'Your subscriptions, in sight.',
+        description: mask
+          ? `You've recorded payments across ${count} subscription${count === 1 ? '' : 's'} this month.`
+          : `You've spent ${amount} across ${count} subscription${count === 1 ? '' : 's'} this month.`,
+        primaryCta: 'View Subscriptions',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'celebrating',
+      }),
+      ({ amount, count, mask }) => ({
+        title: 'A quick monthly recap.',
+        description: mask
+          ? `Your recorded payments cover ${count} subscription${count === 1 ? '' : 's'} this month.`
+          : `Your recorded subscription payments total ${amount} this month.`,
+        primaryCta: 'View Subscriptions',
+        dismissLabel: 'Dismiss',
+        mascotEmotion: 'celebrating',
+      }),
+    ],
+    hi: [
+      ({ amount, count, mask }) => ({
+        title: 'आपके सब्सक्रिप्शन, एक नज़र में।',
+        description: mask
+          ? `इस महीने आपने ${count} सब्सक्रिप्शन पर भुगतान रिकॉर्ड किए हैं।`
+          : `इस महीने आपने ${count} सब्सक्रिप्शन पर ${amount} खर्च किए हैं।`,
+        primaryCta: 'सब्सक्रिप्शन देखें',
+        dismissLabel: 'हटाएं',
+        mascotEmotion: 'celebrating',
+      }),
+    ],
+  },
 };
 
 let globalVariationCounter = 0;
@@ -990,10 +1190,11 @@ export const ZenoMomentsService = {
       amount?: string;
       merchant?: string;
       category?: string;
-      count?: number;
+    count?: number;
       streak?: number;
       mask?: boolean;
       variationIndex?: number;
+      daysUntilDue?: number;
     } = {}
   ): MomentContent {
     const rawEntry =
@@ -1011,9 +1212,28 @@ export const ZenoMomentsService = {
       amount: params.amount || '₹2,400',
       merchant: params.merchant || 'Shopping',
       category: params.category || 'Shopping',
-      count: params.count || 5,
+      count: params.count ?? 5,
       streak: params.streak || 2,
       mask: !!params.mask,
+      daysUntilDue: params.daysUntilDue,
     });
+  },
+
+  async evaluateSubscriptionMomentsNative(): Promise<boolean> {
+    if (!this.isSupported()) return false;
+    try {
+      return await ZenoMomentsModule.evaluateSubscriptionMoments?.();
+    } catch {
+      return false;
+    }
+  },
+
+  async scheduleSubscriptionMomentCheck(): Promise<boolean> {
+    if (!this.isSupported()) return false;
+    try {
+      return await ZenoMomentsModule.scheduleSubscriptionMomentCheck?.();
+    } catch {
+      return false;
+    }
   },
 };

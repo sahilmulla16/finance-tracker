@@ -1,5 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Haptics from "expo-haptics";
+import { useFinancialCommands, useCommandState } from "@/services/financial/useFinancialCommands";
+import * as NativeHaptics from "expo-haptics";
 import { z } from "zod";
 import React, {
   createContext,
@@ -51,6 +51,7 @@ import {
 import { resolveAccountForTransaction } from "@/services/autoTrack";
 import { getBankAliases } from "@/utils/accountMatcher";
 import { saveProfileImage } from "@/services/profileImageService";
+import { isCreditCardAccount } from "@/services/creditCardEngine";
 import {
   posthog,
   optInPostHog,
@@ -59,9 +60,10 @@ import {
   identifyPostHog,
 } from "@/config/posthog";
 import {
-  captureAnalyticsEvent,
-  logAnalyticsOperational,
+  captureAnalyticsEvent as captureEvent,
+  logAnalyticsOperational as logOperational,
 } from "@/services/analytics";
+import { setDiagnosticsConsent } from "@/services/diagnostics";
 import {
   DEFAULT_EXPENSE_NOTIF_TITLE,
   DEFAULT_INCOME_NOTIF_TITLE,
@@ -120,12 +122,14 @@ export type UserSettings = {
 };
 
 export type AccountType = "CASH" | "BANK" | "UPI" | "SAVINGS" | "CARD" | "CREDIT" | "OTHER";
+export type CardSubType = "DEBIT" | "CREDIT";
 
 export type Account = {
   id: string;
   name: string;
   displayName?: string;
   type: AccountType;
+  cardType?: CardSubType;
   currency: Currency;
   openingBalance: number;
   isDefault: boolean;
@@ -135,6 +139,13 @@ export type Account = {
   accountNumberLast4?: string;
   cardLast4?: string;
   accountSuffix?: string;
+  creditLimit?: number;
+  statementDay?: number;
+  paymentDueDay?: number;
+  statementDate?: string;
+  confirmedStatementAmount?: number;
+  actualDueDate?: string;
+  lastStatementRef?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -208,8 +219,8 @@ type FinanceContextValue = {
     category: Category,
     payment?: string,
   ) => Promise<void>;
-  deleteExpense: (id: string) => void;
-  updateExpense: (expense: Expense) => void;
+  deleteExpense: (id: string) => Promise<void>;
+  updateExpense: (expense: Expense) => Promise<void>;
   addCategory: (
     name: string,
     icon: string,
@@ -246,7 +257,7 @@ type FinanceContextValue = {
       createdAt?: string;
       skipCelebration?: boolean;
     },
-  ) => Promise<void>;
+  ) => Promise<Transaction>;
   addTransactionsBatch: (
     transactions: Array<
       Omit<Transaction, "id" | "createdAt" | "updatedAt"> & {
@@ -363,7 +374,8 @@ type FinanceContextValue = {
     amount: number;
     category?: string;
     description?: string;
-    type?: "EXPENSE" | "INCOME";
+    type?: "EXPENSE" | "INCOME" | "SAVINGS_GOAL";
+    goalReached?: boolean;
   } | null;
   celebrateExpense: (details: {
     amount: number;
@@ -754,9 +766,19 @@ const CURRENT_MIGRATION_VERSION = 3;
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
+  const { commands, storage: AsyncStorage } = useFinancialCommands();
+  const Haptics = useMemo(() => ({
+    ...NativeHaptics,
+    notificationAsync: async (...args: Parameters<typeof NativeHaptics.notificationAsync>) => commands.effect(() => NativeHaptics.notificationAsync(...args)),
+    selectionAsync: async () => commands.effect(() => NativeHaptics.selectionAsync()),
+    impactAsync: async (...args: Parameters<typeof NativeHaptics.impactAsync>) => commands.effect(() => NativeHaptics.impactAsync(...args)),
+  }), [commands]);
+  const captureAnalyticsEvent: typeof captureEvent = (...args) => commands.effect(() => captureEvent(...args));
+  const logAnalyticsOperational: typeof logOperational = (...args) => commands.effect(() => logOperational(...args));
   const localRevisionRef = useRef<string | null>(null);
 
   const updateStorageRevision = useCallback(async (): Promise<string> => {
+    if (commands.enabled) return commands.revision ?? "0";
     const newRev = Date.now().toString();
     localRevisionRef.current = newRev;
     try {
@@ -768,17 +790,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const [voiceLoggingVisible, setVoiceLoggingVisible] = useState(false);
-  const [celebrationExpense, setCelebrationExpense] = useState<{
+  const [celebrationExpense, setCelebrationExpense] = useCommandState<{
     amount: number;
     category?: string;
     description?: string;
-    type?: "EXPENSE" | "INCOME";
-  } | null>(null);
+    type?: "EXPENSE" | "INCOME" | "SAVINGS_GOAL";
+    goalReached?: boolean;
+  } | null>(commands, null);
 
   const celebrationActiveRef = useRef(false);
   const queuedMerchantMemoryRef = useRef<MerchantMemoryPrompt | null>(null);
   const [merchantMemoryPrompt, setMerchantMemoryPrompt] =
-    useState<MerchantMemoryPrompt | null>(null);
+    useCommandState<MerchantMemoryPrompt | null>(commands, null);
 
   const armCelebration = useCallback(() => {
     celebrationActiveRef.current = true;
@@ -860,47 +883,47 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setMerchantMemoryPrompt(null);
   }, []);
 
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
-  const [settings, setSettings] = useState<UserSettings>(defaults);
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
+  const [expenses, setExpenses] = useCommandState<Expense[]>(commands, []);
+  const [categories, setCategories] = useCommandState<Category[]>(commands, DEFAULT_CATEGORIES);
+  const [settings, setSettings] = useCommandState<UserSettings>(commands, defaults);
+  const [paymentMethods, setPaymentMethods] = useCommandState<PaymentMethod[]>(commands,
     DEFAULT_PAYMENT_METHODS,
   );
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>(
+  const [accounts, setAccounts] = useCommandState<Account[]>(commands, []);
+  const [transactions, setTransactions] = useCommandState<Transaction[]>(commands, []);
+  const [savingsGoals, setSavingsGoals] = useCommandState<SavingsGoal[]>(commands,
     DEFAULT_SAVINGS_GOALS,
   );
-  const [recurringPayments, setRecurringPayments] = useState<RecurringPayment[]>([]);
+  const [recurringPayments, setRecurringPayments] = useCommandState<RecurringPayment[]>(commands, []);
   const recurringPaymentsRef = useRef<RecurringPayment[]>([]);
   useEffect(() => {
     recurringPaymentsRef.current = recurringPayments;
   }, [recurringPayments]);
-  const [quickAddSettings, setQuickAddSettings] = useState<QuickAddSettings>(
+  const [quickAddSettings, setQuickAddSettings] = useCommandState<QuickAddSettings>(commands,
     defaultQuickAddSettings,
   );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
+  const [notifications, setNotifications] = useCommandState<NotificationItem[]>(commands,
     DEFAULT_NOTIFICATIONS,
   );
   const [consents, setConsents] =
-    useState<Record<string, ConsentRecord>>(DEFAULT_CONSENTS);
+    useCommandState<Record<string, ConsentRecord>>(commands, DEFAULT_CONSENTS);
   const hasAnalyticsConsent = consents.product_analytics?.status === "granted";
-  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequest[]>([]);
-  const [nominee, setNominee] = useState<NomineeRecord | null>(null);
-  const [privacyAuditEvents, setPrivacyAuditEvents] = useState<
+  const [privacyRequests, setPrivacyRequests] = useCommandState<PrivacyRequest[]>(commands, []);
+  const [nominee, setNominee] = useCommandState<NomineeRecord | null>(commands, null);
+  const [privacyAuditEvents, setPrivacyAuditEvents] = useCommandState<
     PrivacyAuditEvent[]
-  >([]);
-  const [policyVersion, setPolicyVersion] = useState<string>(
+  >(commands, []);
+  const [policyVersion, setPolicyVersion] = useCommandState<string>(commands,
     CURRENT_POLICY_VERSION.version,
   );
-  const [authState, setAuthState] = useState<LocalAuthState | null>(null);
-  const [onboardingState, setOnboardingState] = useState<OnboardingState>(
+  const [authState, setAuthState] = useCommandState<LocalAuthState | null>(commands, null);
+  const [onboardingState, setOnboardingState] = useCommandState<OnboardingState>(commands,
     DEFAULT_ONBOARDING_STATE,
   );
-  const [merchantRules, setMerchantRules] = useState<MerchantRule[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [merchantRules, setMerchantRules] = useCommandState<MerchantRule[]>(commands, []);
+  const [loading, setLoading] = useCommandState(commands, true);
 
-  const loadData = useCallback(async () => {
+  const hydrateData = useCallback(async () => {
     try {
       const [
         storedExpenses,
@@ -947,7 +970,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       ]);
 
       const initialRev = storedRevision || Date.now().toString();
-      localRevisionRef.current = initialRev;
+      if (!commands.enabled) localRevisionRef.current = initialRev;
       if (!storedRevision) {
         void AsyncStorage.setItem(KEYS.storageRevision, initialRev);
       }
@@ -1094,13 +1117,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           >;
           const merged = { ...DEFAULT_CONSENTS, ...parsed };
           setConsents(merged);
+          setDiagnosticsConsent(merged.diagnostics?.status === "granted");
           if (merged.product_analytics?.status === "granted") {
             void optInPostHog();
             if (storedAuthState) {
               try {
                 const parsedAuth = JSON.parse(storedAuthState) as LocalAuthState;
                 if (parsedAuth?.userId) {
-                  identifyPostHog(parsedAuth.userId);
+                  identifyPostHog(parsedAuth.userId, true);
                 }
               } catch {}
             }
@@ -1109,10 +1133,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           }
         } catch {
           setConsents(DEFAULT_CONSENTS);
+          setDiagnosticsConsent(false);
           void optOutPostHog();
         }
       } else {
         setConsents(DEFAULT_CONSENTS);
+        setDiagnosticsConsent(false);
         void optOutPostHog();
       }
 
@@ -1189,6 +1215,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       setLoading(false);
     } catch (error) {
+      if (commands.enabled) throw error;
       console.error("Failed to load data:", error);
       setExpenses(seed);
       setNotifications(DEFAULT_NOTIFICATIONS);
@@ -1196,8 +1223,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const loadData = useCallback(async () => {
+    await commands.run("hydrate", null, hydrateData, true);
+    if (commands.enabled) localRevisionRef.current = commands.revision;
+  }, [commands, hydrateData]);
+
   useEffect(() => {
-    void loadData();
+    void loadData().catch(error => console.error("Financial storage could not be loaded", error));
 
     const subscription = AppState.addEventListener("change", async (nextAppState) => {
       if (nextAppState === "active") {
@@ -1303,10 +1335,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [migrateData]);
 
-  const persistExpenses = useCallback((next: Expense[]) => {
-    setExpenses(next);
-  }, []);
-
   const addExpense = useCallback(
     async (
       amount: number,
@@ -1388,18 +1416,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     },
     [settings.defaultPayment, settings.currency, accounts],
-  );
-
-  const deleteExpense = useCallback(
-    (id: string) => persistExpenses(expenses.filter((item) => item.id !== id)),
-    [expenses, persistExpenses],
-  );
-  const updateExpense = useCallback(
-    (expense: Expense) =>
-      persistExpenses(
-        expenses.map((item) => (item.id === expense.id ? expense : item)),
-      ),
-    [expenses, persistExpenses],
   );
 
   const addCategory = useCallback(
@@ -2211,11 +2227,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       // Deduplication guard for subscription occurrenceKey: exactly one expense per occurrence
       if (transaction.occurrenceKey) {
-        const occurrenceExists = transactions.some(
+        const occurrenceExists = transactions.find(
           (t) => t.occurrenceKey && t.occurrenceKey === transaction.occurrenceKey
         );
         if (occurrenceExists) {
-          return;
+          return occurrenceExists;
         }
       }
 
@@ -2322,6 +2338,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         hasAnalyticsConsent,
       );
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      return transaction;
     },
     [getMerchantRule, settings.currency, hasAnalyticsConsent],
   );
@@ -2722,6 +2739,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       calculatedTotal = netAll;
     } else {
       for (let i = 0; i < accounts.length; i++) {
+        if (isCreditCardAccount(accounts[i])) continue;
         calculatedTotal += balances.get(accounts[i].id) || 0;
       }
     }
@@ -2761,6 +2779,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const exportData = useCallback(
     async (format: "json" | "csv") => {
       try {
+        const committedValues = commands.enabled
+          ? (JSON.parse(await commands.bridge!.snapshot()).values as Record<string, string>)
+          : null;
+        const committed = <T,>(key: string, fallback: T): T =>
+          committedValues ? JSON.parse(committedValues[key] ?? JSON.stringify(fallback)) : fallback;
+        const exportTransactions = committed(KEYS.transactions, transactions);
+        const exportAccounts = committed(KEYS.accounts, accounts);
         let content = "";
         let fileName = "";
         let mimeType = "";
@@ -2770,16 +2795,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             {
               version: "1.0",
               exportedAt: new Date().toISOString(),
-              expenses,
-              categories,
-              settings,
-              paymentMethods,
-              accounts,
-              transactions,
-              savingsGoals,
-              recurringPayments,
-              quickAddSettings,
-              merchantRules,
+              expenses: committed(KEYS.expenses, expenses),
+              categories: committed(KEYS.categories, categories),
+              settings: committed(KEYS.settings, settings),
+              paymentMethods: committed(KEYS.paymentMethods, paymentMethods),
+              accounts: exportAccounts,
+              transactions: exportTransactions,
+              savingsGoals: committed(KEYS.savingsGoals, savingsGoals),
+              recurringPayments: committed(KEYS.recurringPayments, recurringPayments),
+              quickAddSettings: committed(KEYS.quickAddSettings, quickAddSettings),
+              merchantRules: committed(KEYS.merchantRules, merchantRules),
             },
             null,
             2,
@@ -2788,14 +2813,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           mimeType = "application/json";
         } else {
           const headers = "Date,Type,Description,Amount,Category,Account";
-          const rows = transactions.map((t) =>
+          const rows = exportTransactions.map((t) =>
             [
               t.date || new Date().toISOString().slice(0, 10),
               t.type || "EXPENSE",
               `"${(t.description || "").replace(/"/g, '""')}"`,
               t.amount,
               `"${(t.category || "").replace(/"/g, '""')}"`,
-              `"${(accounts.find((a) => a.id === t.accountId)?.name || "").replace(/"/g, '""')}"`,
+              `"${(exportAccounts.find((a) => a.id === t.accountId)?.name || "").replace(/"/g, '""')}"`,
             ].join(","),
           );
           content = [headers, ...rows].join("\n");
@@ -2832,7 +2857,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           "backup export completed",
           {
             export_format: format,
-            transaction_count: transactions.length,
+            transaction_count: exportTransactions.length,
           },
           hasAnalyticsConsent,
         );
@@ -2981,10 +3006,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const BackupAccountSchema = z.object({
         id: z.string().min(1).max(100),
         name: z.string().min(1).max(100).default("Account"),
+        displayName: z.string().max(100).optional(),
         type: z.preprocess(
           (val) => (typeof val === "string" ? val.toUpperCase() : val),
-          z.enum(["CASH", "BANK", "UPI", "SAVINGS", "OTHER"]).catch("OTHER"),
+          z.enum(["CASH", "BANK", "UPI", "SAVINGS", "CARD", "CREDIT", "OTHER"]).catch("OTHER"),
         ),
+        cardType: z.enum(["DEBIT", "CREDIT"]).optional(),
         currency: z.string().max(20).default("INR"),
         openingBalance: z
           .number()
@@ -2994,6 +3021,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           .default(0),
         isDefault: z.boolean().default(false),
         isActive: z.boolean().default(true),
+        colorThemeIndex: z.number().int().optional(),
+        accountNumberLast4: z.string().max(10).optional(),
+        cardLast4: z.string().max(10).optional(),
+        creditLimit: z.number().finite().min(0).max(1_000_000_000).optional(),
+        statementDay: z.number().int().min(1).max(31).optional(),
+        paymentDueDay: z.number().int().min(1).max(31).optional(),
+        statementDate: z.string().max(40).optional(),
+        confirmedStatementAmount: z.number().finite().min(0).max(1_000_000_000).optional(),
+        actualDueDate: z.string().max(40).optional(),
+        lastStatementRef: z.string().max(100).optional(),
         createdAt: z.string().max(100).optional(),
         updatedAt: z.string().max(100).optional(),
       });
@@ -3437,13 +3474,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const addFundsToGoal = useCallback(
     async (id: string, amount: number, accountId?: string) => {
+      if (!Number.isFinite(amount) || amount <= 0) return;
       const goal = savingsGoals.find((g) => g.id === id);
       if (!goal) return;
+      const nextAmount = Math.max(0, goal.currentAmount + amount);
+      const goalReached =
+        goal.targetAmount > 0 &&
+        goal.currentAmount < goal.targetAmount &&
+        nextAmount >= goal.targetAmount;
       const updated = savingsGoals.map((g) =>
         g.id === id
           ? {
               ...g,
-              currentAmount: Math.max(0, g.currentAmount + amount),
+              currentAmount: nextAmount,
               updatedAt: new Date().toISOString(),
             }
           : g,
@@ -3468,6 +3511,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           accountId: targetAccountId,
           date: dateStr,
           time: timeStr,
+          skipCelebration: true,
         });
       }
 
@@ -3478,7 +3522,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         },
         hasAnalyticsConsent,
       );
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      celebrationActiveRef.current = true;
+      setCelebrationExpense({
+        amount,
+        category: goal.name || "Savings Goal",
+        description: goal.name,
+        type: "SAVINGS_GOAL",
+        goalReached,
+      });
     },
     [savingsGoals, accounts, addTransaction, hasAnalyticsConsent],
   );
@@ -3969,11 +4020,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           lockScreenTrigger: false,
         });
       }
+      if (purpose === "diagnostics") {
+        setDiagnosticsConsent(granted);
+      }
       if (purpose === "product_analytics") {
         if (granted) {
           await optInPostHog();
           if (authState?.userId) {
-            identifyPostHog(authState.userId);
+            identifyPostHog(authState.userId, true);
           }
         } else {
           await optOutPostHog();
@@ -4111,6 +4165,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const purgeAllUserData = useCallback(async () => {
+    setDiagnosticsConsent(false);
     await optOutPostHog();
     resetPostHog();
     await logPrivacyEvent("deletion_requested");
@@ -4184,7 +4239,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       // Associate session using stable non-PII provider subject only if analytics consent was granted.
       // Do NOT send email or displayName in person properties.
       if (hasAnalyticsConsent && profile.id) {
-        identifyPostHog(profile.id);
+        identifyPostHog(profile.id, hasAnalyticsConsent);
       }
 
       // Mirror display name and picture into user settings with durable local persistence
@@ -4251,7 +4306,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.setItem(KEYS.authState, JSON.stringify(newAuth));
 
       if (hasAnalyticsConsent && user.id) {
-        identifyPostHog(user.id);
+        identifyPostHog(user.id, hasAnalyticsConsent);
       }
 
       if (displayName && !settings.profileName) {
@@ -4353,6 +4408,31 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.removeItem(KEYS.onboardingState);
   }, []);
 
+  const deleteExpense = useCallback(async (id: string) => {
+    await deleteTransaction(id);
+  }, [deleteTransaction]);
+  const updateExpense = useCallback(async (expense: Expense) => {
+    const original = transactions.find(transaction => transaction.id === expense.id);
+    if (!original) throw new Error("Transaction no longer exists. Refresh and retry.");
+    await updateTransaction({ ...original, amount: expense.amount, description: expense.description,
+      category: expense.category, date: expense.date });
+  }, [transactions, updateTransaction]);
+
+  const renderedRevision = localRevisionRef.current;
+  const command = <A extends unknown[], R>(name: string, action: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        const result = await commands.run(name + JSON.stringify(args), renderedRevision, () => action(...args));
+        // A refresh error cannot turn a durable commit into a failed operation:
+        // retrying that operation with a new ID could duplicate the transaction.
+        if (commands.enabled) await loadData().catch(error => console.error("Financial refresh failed after commit", error));
+        return result;
+      } catch (error) {
+        if (commands.enabled) await loadData().catch(() => undefined);
+        throw error;
+      }
+    };
+
   const value = useMemo(
     () => ({
       expenses,
@@ -4365,73 +4445,73 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       notifications,
       unreadNotificationsCount,
       loading,
-      markNotificationRead,
-      markAllNotificationsRead,
-      deleteNotification,
+      markNotificationRead: command("markNotificationRead", markNotificationRead),
+      markAllNotificationsRead: command("markAllNotificationsRead", markAllNotificationsRead),
+      deleteNotification: command("deleteNotification", deleteNotification),
       quickAddSettings,
-      updateQuickAddSettings,
-      addExpense,
-      deleteExpense,
-      updateExpense,
-      addCategory,
-      updateCategory,
-      deleteCategory,
-      updateSettings,
+      updateQuickAddSettings: command("updateQuickAddSettings", updateQuickAddSettings),
+      addExpense: command("addExpense", addExpense),
+      deleteExpense: command("deleteExpense", deleteExpense),
+      updateExpense: command("updateExpense", updateExpense),
+      addCategory: command("addCategory", addCategory),
+      updateCategory: command("updateCategory", updateCategory),
+      deleteCategory: command("deleteCategory", deleteCategory),
+      updateSettings: command("updateSettings", updateSettings),
       exportData,
-      importData,
-      addPaymentMethod,
-      updatePaymentMethod,
-      deletePaymentMethod,
-      addAccount,
-      updateAccount,
-      syncAccountCardLast4,
-      deleteAccount,
-      setDefaultAccount,
-      addTransaction,
-      addTransactionsBatch,
-      deleteTransaction,
-      deleteAllTransactions,
-      updateTransaction,
+      importData: command("importData", importData),
+      addPaymentMethod: command("addPaymentMethod", addPaymentMethod),
+      updatePaymentMethod: command("updatePaymentMethod", updatePaymentMethod),
+      deletePaymentMethod: command("deletePaymentMethod", deletePaymentMethod),
+      addAccount: command("addAccount", addAccount),
+      updateAccount: command("updateAccount", updateAccount),
+      syncAccountCardLast4: command("syncAccountCardLast4", syncAccountCardLast4),
+      deleteAccount: command("deleteAccount", deleteAccount),
+      setDefaultAccount: command("setDefaultAccount", setDefaultAccount),
+      addTransaction: command("addTransaction", addTransaction),
+      addTransactionsBatch: command("addTransactionsBatch", addTransactionsBatch),
+      deleteTransaction: command("deleteTransaction", deleteTransaction),
+      deleteAllTransactions: command("deleteAllTransactions", deleteAllTransactions),
+      updateTransaction: command("updateTransaction", updateTransaction),
       merchantRules,
-      saveMerchantRule,
+      saveMerchantRule: command("saveMerchantRule", saveMerchantRule),
       getMerchantRule,
-      toggleMerchantRule,
-      updateMerchantRuleCategory,
-      deleteMerchantRule,
-      bulkCategorizeTransactions,
+      toggleMerchantRule: command("toggleMerchantRule", toggleMerchantRule),
+      updateMerchantRuleCategory: command("updateMerchantRuleCategory", updateMerchantRuleCategory),
+      deleteMerchantRule: command("deleteMerchantRule", deleteMerchantRule),
+      bulkCategorizeTransactions: command("bulkCategorizeTransactions", bulkCategorizeTransactions),
       countEligibleTransactions,
-      addSavingsGoal,
-      updateSavingsGoal,
-      deleteSavingsGoal,
-      addFundsToGoal,
+      addSavingsGoal: command("addSavingsGoal", addSavingsGoal),
+      updateSavingsGoal: command("updateSavingsGoal", updateSavingsGoal),
+      deleteSavingsGoal: command("deleteSavingsGoal", deleteSavingsGoal),
+      addFundsToGoal: command("addFundsToGoal", addFundsToGoal),
       recurringPayments,
-      addRecurringPayment,
-      updateRecurringPayment,
-      deleteRecurringPayment,
-      toggleRecurringPaymentStatus,
-      recordRecurringPayment,
+      addRecurringPayment: command("addRecurringPayment", addRecurringPayment),
+      updateRecurringPayment: command("updateRecurringPayment", updateRecurringPayment),
+      deleteRecurringPayment: command("deleteRecurringPayment", deleteRecurringPayment),
+      toggleRecurringPaymentStatus: command("toggleRecurringPaymentStatus", toggleRecurringPaymentStatus),
+      recordRecurringPayment: command("recordRecurringPayment", recordRecurringPayment),
       getAccountBalance,
       getTotalBalance,
-      migrateIfNeeded,
+      migrateIfNeeded: command("migrateIfNeeded", migrateIfNeeded),
       consents,
       privacyRequests,
       nominee,
       privacyAuditEvents,
       policyVersion,
-      updateConsent,
-      submitPrivacyRequest,
-      saveNominee,
+      updateConsent: command("updateConsent", updateConsent),
+      submitPrivacyRequest: command("submitPrivacyRequest", submitPrivacyRequest),
+      saveNominee: command("saveNominee", saveNominee),
       downloadPersonalDataArchive,
-      purgeAllUserData,
-      logPrivacyEvent,
+      purgeAllUserData: command("purgeAllUserData", purgeAllUserData),
+      logPrivacyEvent: command("logPrivacyEvent", logPrivacyEvent),
       authState,
       onboardingState,
-      signInWithGoogle,
-      signOut,
-      syncSupabaseAuth,
-      syncGuestAuth,
-      completeOnboarding,
-      resetOnboarding,
+      signInWithGoogle: command("signInWithGoogle", signInWithGoogle),
+      signOut: command("signOut", signOut),
+      syncSupabaseAuth: command("syncSupabaseAuth", syncSupabaseAuth),
+      syncGuestAuth: command("syncGuestAuth", syncGuestAuth),
+      completeOnboarding: command("completeOnboarding", completeOnboarding),
+      resetOnboarding: command("resetOnboarding", resetOnboarding),
       voiceLoggingVisible,
       setVoiceLoggingVisible,
       celebrationExpense,

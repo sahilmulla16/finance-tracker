@@ -37,14 +37,34 @@ class ZenoMomentsModule(private val reactContext: ReactApplicationContext) :
                     promise.resolve(true)
                     return
                 }
-                val intent = Intent(
+                val pkgUri = Uri.parse("package:${reactContext.packageName}")
+                val primaryIntent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${reactContext.packageName}")
+                    pkgUri
                 ).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                reactContext.startActivity(intent)
-                promise.resolve(true)
+                try {
+                    reactContext.startActivity(primaryIntent)
+                    promise.resolve(true)
+                } catch (_: Exception) {
+                    try {
+                        val listIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        reactContext.startActivity(listIntent)
+                        promise.resolve(true)
+                    } catch (_: Exception) {
+                        val detailsIntent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            pkgUri
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        reactContext.startActivity(detailsIntent)
+                        promise.resolve(true)
+                    }
+                }
             } else {
                 promise.resolve(true)
             }
@@ -219,6 +239,26 @@ class ZenoMomentsModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(success)
         } catch (e: Exception) {
             promise.reject("ERR_CLEAR_DEFERRED", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun evaluateSubscriptionMoments(promise: Promise) {
+        try {
+            val triggered = ZenoMomentsEngine.evaluateSubscriptionMoments(reactContext)
+            promise.resolve(triggered)
+        } catch (e: Exception) {
+            promise.reject("ERR_EVAL_SUBSCRIPTION_MOMENTS", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun scheduleSubscriptionMomentCheck(promise: Promise) {
+        try {
+            ZenoSubscriptionMomentReceiver.schedulePeriodicEvaluation(reactContext)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("ERR_SCHEDULE_SUBSCRIPTION_MOMENTS", e.message)
         }
     }
 }

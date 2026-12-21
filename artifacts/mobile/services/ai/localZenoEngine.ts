@@ -421,7 +421,10 @@ export function processLocalZenoQuery(
 ): AIStructuredResponse {
   // ── Zeno AI 2.0 Intelligence Router (NLU, Context, Privacy, Predictive & Feature Advisors) ──
   const zeno2Response = routeZeno2Query(rawQuery, context);
-  if (zeno2Response && !zeno2Response.updatedContext?.lastUnresolvedQuery) {
+  // These existing advisory/transfer intents are handled by the legacy branches below.
+  // Preserve the new router's unsupported-query and draft confirmation safeguards.
+  const legacyQuery = /^(?:am i losing money|how can i save more|show my account transfers)\??$/i.test(rawQuery.trim());
+  if (zeno2Response && !(legacyQuery && zeno2Response.updatedContext?.lastUnresolvedQuery)) {
     return zeno2Response;
   }
 

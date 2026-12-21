@@ -1,24 +1,32 @@
 import * as Sentry from "@sentry/react-native";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
+import {
+  isDiagnosticsEnabled,
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+} from "@/services/diagnostics";
 
 Sentry.init({
   dsn: "https://0c86f6079fb78fb72427b5b57d58253f@o4508620034473984.ingest.us.sentry.io/4512315183857664",
 
-  // Adds more context data to events (IP address, cookies, user, etc.)
-  // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
-  sendDefaultPii: true,
+  // Privacy-safe defaults: do not collect default PII, remote logs, or session replay
+  sendDefaultPii: false,
+  enableLogs: false,
+  replaysSessionSampleRate: 0,
+  replaysOnErrorSampleRate: 0,
+  integrations: [],
 
-  // Enable Logs
-  enableLogs: true,
-
-  // Configure Session Replay
-  replaysSessionSampleRate: 0.1,
-  replaysOnErrorSampleRate: 1,
-  integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
-
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
-  // spotlight: __DEV__,
+  // Consent-gated and PII-scrubbed outbound event/breadcrumb filtering
+  beforeSend(event) {
+    return scrubSentryEvent(event);
+  },
+  beforeBreadcrumb(breadcrumb) {
+    return scrubSentryBreadcrumb(breadcrumb);
+  },
+  beforeSendTransaction(transaction) {
+    return isDiagnosticsEnabled() ? transaction : null;
+  },
 });
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -88,9 +96,12 @@ function ThemedApp() {
       } catch {}
     };
 
+    void ZenoMomentsService.scheduleSubscriptionMomentCheck();
+    void ZenoMomentsService.evaluateSubscriptionMomentsNative();
     void checkDeferredMoments();
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
+        void ZenoMomentsService.evaluateSubscriptionMomentsNative();
         void checkDeferredMoments();
       }
     });
@@ -103,7 +114,17 @@ function ThemedApp() {
   }, []);
 
   // Synchronize Supabase Auth or Guest identity to local FinanceContext
+  const lastAuthSyncKey = useRef<string | null>(null);
   useEffect(() => {
+    const key = JSON.stringify([
+      session?.user?.id ?? null,
+      session?.user?.email ?? null,
+      profile?.displayName ?? null,
+      profile?.avatarUrl ?? null,
+      isGuest,
+    ]);
+    if (lastAuthSyncKey.current === key) return;
+    lastAuthSyncKey.current = key;
     if (session?.user) {
       void syncSupabaseAuth(session.user, profile);
     } else if (isGuest) {
@@ -210,8 +231,11 @@ function ThemedApp() {
             <Stack.Screen name="basic-setup" options={{ headerShown: false }} />
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="accounts" options={{ headerShown: false }} />
+            <Stack.Screen name="edit-account" options={{ headerShown: false }} />
+            <Stack.Screen name="credit-card" options={{ headerShown: false }} />
             <Stack.Screen name="currency" options={{ headerShown: false }} />
             <Stack.Screen name="categories" options={{ headerShown: false }} />
+            <Stack.Screen name="manage-budgets" options={{ headerShown: false }} />
             <Stack.Screen name="appearance" options={{ headerShown: false }} />
             <Stack.Screen name="privacy" options={{ headerShown: false }} />
             <Stack.Screen name="terms" options={{ headerShown: false }} />

@@ -67,7 +67,11 @@ data class QuickRecurringPayment(
     val frequency: String,
     val status: String,
     val nextDueDate: String?,
-    val accountId: String?
+    val accountId: String?,
+    val currency: String = "INR",
+    val reminderEnabled: Boolean = true,
+    val reminderDaysBefore: Int = 1,
+    val paidOccurrenceKeys: Set<String> = emptySet()
 )
 
 data class QuickAccount(

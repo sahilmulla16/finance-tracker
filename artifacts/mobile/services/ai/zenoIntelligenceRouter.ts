@@ -14,6 +14,11 @@ import type {
 } from '@/context/FinanceContext';
 import type { RecurringPayment } from '@/utils/recurringPayments';
 import { computeMonthlyAverage } from '@/utils/recurringPayments';
+import {
+  isCreditCardAccount,
+  computeCreditCardSummary,
+  computePortfolioSummary,
+} from '@/services/creditCardEngine';
 import type { FinancialAggregates } from './financialDataAggregator';
 import type {
   AIAccountBalanceData,
@@ -782,6 +787,203 @@ export function routeZeno2Query(
       ],
       mascotReaction: advice.status === 'completed' ? 'SUCCESS' : 'IDLE',
       updatedContext: { activeIntent: 'saving_goal_status', goalId: targetGoal.id },
+    };
+  }
+
+  // ── 7b. Credit Card Intelligence ───────────────────────────────────────────
+  if (intent === 'credit_card_status') {
+    const qLower = rawQuery.toLowerCase();
+    if (ctx.settings?.biometricBalanceLockEnabled && !ctx.balancesUnlocked) {
+      return {
+        text: 'Your balances are protected. Verify your identity to view credit card balances and dues.',
+        requiresBiometricAuth: true,
+        mascotReaction: 'IDLE',
+      };
+    }
+
+    const creditCards = ctx.accounts.filter(
+      (a) => a.isActive && isCreditCardAccount(a),
+    );
+    if (creditCards.length === 0) {
+      return {
+        text: "You don't have any Credit Card accounts set up yet. You can add one in Accounts & Wallets.",
+        actions: [{ label: 'Open Accounts & Wallets', route: '/accounts' }],
+        mascotReaction: 'IDLE',
+      };
+    }
+
+    const ledgerBalances = new Map<string, number>();
+    ctx.accounts.forEach((a) =>
+      ledgerBalances.set(a.id, Number(a.openingBalance) || 0),
+    );
+    ctx.transactions.forEach((tx) => {
+      const amt = Math.abs(Number(tx.amount)) || 0;
+      if (amt === 0) return;
+      if (tx.type === 'TRANSFER') {
+        if (tx.toAccountId && ledgerBalances.has(tx.toAccountId)) {
+          ledgerBalances.set(
+            tx.toAccountId,
+            (ledgerBalances.get(tx.toAccountId) || 0) + amt,
+          );
+        }
+        if (tx.fromAccountId && ledgerBalances.has(tx.fromAccountId)) {
+          ledgerBalances.set(
+            tx.fromAccountId,
+            (ledgerBalances.get(tx.fromAccountId) || 0) - amt,
+          );
+        }
+      } else if (tx.accountId && ledgerBalances.has(tx.accountId)) {
+        const cur = ledgerBalances.get(tx.accountId) || 0;
+        ledgerBalances.set(
+          tx.accountId,
+          tx.type === 'INCOME' ? cur + amt : cur - amt,
+        );
+      }
+    });
+
+    const getBal = (id: string) => ledgerBalances.get(id) || 0;
+    const portfolio = computePortfolioSummary(ctx.accounts, getBal);
+    const summaries = creditCards.map((card) => ({
+      card,
+      summary: computeCreditCardSummary(card, getBal(card.id), ctx.transactions),
+    }));
+
+    // Specific card filter by name if mentioned
+    const matchedCardEntry = summaries.find((s) =>
+      qLower.includes(s.card.name.toLowerCase()),
+    );
+    const scopedEntries = matchedCardEntry ? [matchedCardEntry] : summaries;
+    const scopedIds = new Set(scopedEntries.map((s) => s.card.id));
+
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+
+    // Query: Repaid this month
+    if (/\brepaid\b/i.test(qLower)) {
+      const repaidTotal = ctx.transactions
+        .filter(
+          (t) =>
+            t.type === 'TRANSFER' &&
+            t.toAccountId &&
+            scopedIds.has(t.toAccountId) &&
+            t.date?.startsWith(monthPrefix),
+        )
+        .reduce((s, t) => s + Math.abs(Number(t.amount) || 0), 0);
+      return {
+        text: `You have recorded **${sym}${Math.round(repaidTotal).toLocaleString()}** in credit card repayments this month.`,
+        mascotReaction: repaidTotal > 0 ? 'SUCCESS' : 'IDLE',
+      };
+    }
+
+    // Query: Credit card spending or transactions
+    if (/\b(transactions?|spending|spend using credit)\b/i.test(qLower)) {
+      const isThisMonth = /\bthis month\b/i.test(qLower);
+      const cardExpenses = ctx.transactions.filter(
+        (t) =>
+          t.type === 'EXPENSE' &&
+          t.accountId &&
+          scopedIds.has(t.accountId) &&
+          (!isThisMonth || t.date?.startsWith(monthPrefix)),
+      );
+      const totalSpent = cardExpenses.reduce(
+        (s, t) => s + Math.abs(Number(t.amount) || 0),
+        0,
+      );
+      return {
+        text: `Recorded credit card spending${isThisMonth ? ' this month' : ''}: **${sym}${Math.round(totalSpent).toLocaleString()}** across ${cardExpenses.length} transaction${cardExpenses.length === 1 ? '' : 's'}.`,
+        cards:
+          cardExpenses.length > 0
+            ? [
+                {
+                  type: 'transaction_list',
+                  title: matchedCardEntry
+                    ? `${matchedCardEntry.card.name} Transactions`
+                    : 'Credit Card Transactions',
+                  transactions: cardExpenses.slice(0, 12).map((t) => ({
+                    id: t.id,
+                    description: t.description || t.category || 'Expense',
+                    amount: `-${sym}${Math.abs(t.amount).toLocaleString()}`,
+                    category: t.category || 'Other',
+                    date: t.date,
+                    type: t.type,
+                  })),
+                },
+              ]
+            : undefined,
+        mascotReaction: 'IDLE',
+      };
+    }
+
+    // Query: Next credit card bill
+    if (/\b(next.*bill|bill.*due|when is my.*bill)\b/i.test(qLower)) {
+      const withDue = scopedEntries
+        .filter((e) => e.summary.effectiveDueDate)
+        .sort((a, b) =>
+          (a.summary.effectiveDueDate || '').localeCompare(
+            b.summary.effectiveDueDate || '',
+          ),
+        );
+      if (withDue.length === 0) {
+        return {
+          text: 'No statement due date is recorded yet for your credit cards. You can add statement details in Credit Card Overview.',
+          actions: [{ label: 'Open Accounts & Wallets', route: '/accounts' }],
+          mascotReaction: 'IDLE',
+        };
+      }
+      const next = withDue[0];
+      const dueAmtText =
+        next.summary.unpaidStatementAmount !== undefined
+          ? ` Remaining confirmed statement due: **${sym}${next.summary.unpaidStatementAmount.toLocaleString()}**.`
+          : ' Confirmed statement amount has not been recorded yet.';
+      return {
+        text: `Your next credit card due date is **${next.summary.effectiveDueDate}** for **${next.card.name}**.${dueAmtText}`,
+        actions: [
+          {
+            label: `Open ${next.card.name}`,
+            route: `/credit-card?id=${next.card.id}`,
+          },
+        ],
+        mascotReaction: 'IDLE',
+      };
+    }
+
+    // Query: Afford to repay
+    if (/\bafford\b/i.test(qLower)) {
+      const confirmedDue = summaries.reduce(
+        (s, e) => s + (e.summary.unpaidStatementAmount ?? 0),
+        0,
+      );
+      const targetDue =
+        confirmedDue > 0 ? confirmedDue : portfolio.totalCreditLiability;
+      const liquid = portfolio.portfolioLiquidity;
+      return {
+        text: `Based on locally recorded balances, your liquid bank & cash balance is **${sym}${Math.round(liquid).toLocaleString()}** against ${confirmedDue > 0 ? 'confirmed statement dues' : 'total recorded credit card outstanding'} of **${sym}${Math.round(targetDue).toLocaleString()}**.\n\nThis is a local bookkeeping comparison only and does not account for pending bank holds or upcoming bills.`,
+        mascotReaction: liquid >= targetDue ? 'SUCCESS' : 'IDLE',
+      };
+    }
+
+    // Query: Highest outstanding
+    if (/\bhighest\b/i.test(qLower)) {
+      const sorted = [...summaries].sort(
+        (a, b) => b.summary.totalOutstanding - a.summary.totalOutstanding,
+      );
+      const top = sorted[0];
+      return {
+        text: `**${top.card.name}** has the highest recorded outstanding balance at **${sym}${top.summary.totalOutstanding.toLocaleString()}**.`,
+        actions: [
+          {
+            label: `Open ${top.card.name}`,
+            route: `/credit-card?id=${top.card.id}`,
+          },
+        ],
+        mascotReaction: 'IDLE',
+      };
+    }
+
+    // Default: Overall credit card debt & available credit
+    return {
+      text: `Total recorded credit card outstanding: **${sym}${portfolio.totalCreditLiability.toLocaleString()}**.\nEstimated available credit: **${portfolio.totalCreditLimit > 0 ? `${sym}${portfolio.totalEstimatedAvailableCredit.toLocaleString()}` : 'No credit limit set'}** (across ${creditCards.length} card${creditCards.length === 1 ? '' : 's'}).`,
+      actions: [{ label: 'Open Accounts & Wallets', route: '/accounts' }],
+      mascotReaction: 'IDLE',
     };
   }
 

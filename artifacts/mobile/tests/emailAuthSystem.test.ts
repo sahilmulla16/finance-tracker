@@ -289,12 +289,12 @@ describe("Email Authentication & Validation Engine", () => {
       );
 
       assert.ok(
-        loginCode.includes("centerSection"),
-        "login.tsx must have centerSection grouping brand header and form"
+        loginCode.includes("mascotWindow"),
+        "login.tsx must have mascotWindow for mascot-driven entry layout"
       );
       assert.ok(
-        loginCode.includes("styles.formContainer"),
-        "login.tsx must preserve formContainer"
+        loginCode.includes("styles.emailModeContainer"),
+        "login.tsx must preserve emailModeContainer for OTP email form"
       );
       assert.ok(
         loginCode.includes("styles.continueButton"),

@@ -39,6 +39,15 @@ type DateTimePickerModalProps = {
   onClose: () => void;
 };
 
+function parseLocalIsoDate(dateStr?: string): Date {
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const fallback = dateStr ? new Date(dateStr) : new Date();
+  return isNaN(fallback.getTime()) ? new Date() : fallback;
+}
+
 export function DateTimePickerModal({
   visible,
   currentDate,
@@ -53,29 +62,19 @@ export function DateTimePickerModal({
     currentDate || getLocalDateString(new Date()),
   );
 
-  // Month and Year for Calendar View
-  const initialDateObj = new Date(currentDate || Date.now());
-  const [viewYear, setViewYear] = useState(
-    isNaN(initialDateObj.getFullYear())
-      ? new Date().getFullYear()
-      : initialDateObj.getFullYear(),
-  );
-  const [viewMonth, setViewMonth] = useState(
-    isNaN(initialDateObj.getMonth())
-      ? new Date().getMonth()
-      : initialDateObj.getMonth(),
-  );
+  // Month and Year for Calendar View (parsed in local time to avoid UTC shift)
+  const initialDateObj = parseLocalIsoDate(currentDate);
+  const [viewYear, setViewYear] = useState(initialDateObj.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialDateObj.getMonth());
 
   useEffect(() => {
     if (visible) {
       const activeDate = currentDate || getLocalDateString(new Date());
       setSelectedDate(activeDate);
 
-      const d = new Date(activeDate);
-      if (!isNaN(d.getTime())) {
-        setViewYear(d.getFullYear());
-        setViewMonth(d.getMonth());
-      }
+      const d = parseLocalIsoDate(activeDate);
+      setViewYear(d.getFullYear());
+      setViewMonth(d.getMonth());
     }
   }, [visible, currentDate]);
 

@@ -25,14 +25,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       ...config.android,
       package: 'com.sahilmulla.pocketflow',
-      versionCode: 1,
+      versionCode: 2,
     },
     updates: {
       url: 'https://u.expo.dev/7e7db897-28a3-40e1-be45-68f7fde70fdf',
       checkAutomatically: 'ON_LOAD',
       fallbackToCacheTimeout: 0,
     },
-    runtimeVersion: '1.0.0',
+    runtimeVersion: 'finance-sqlite-v1',
     experiments: {
       ...config?.experiments,
       typedRoutes: true,
@@ -49,6 +49,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
       posthogProjectToken: process.env.POSTHOG_PROJECT_TOKEN,
       posthogHost: process.env.POSTHOG_HOST,
+      googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
     },
   };
 };

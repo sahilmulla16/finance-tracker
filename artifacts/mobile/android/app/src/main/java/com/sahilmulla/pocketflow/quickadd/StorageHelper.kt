@@ -68,10 +68,19 @@ object StorageHelper {
 
     data class StorageTarget(
         val db: SQLiteDatabase,
-        val tableName: String
+        val tableName: String,
+        val migrated: Boolean = false,
+        var failed: Boolean = false
     )
 
     private fun openStorage(context: Context, createIfMissing: Boolean = false): StorageTarget? {
+        if (FinancialRepository.ENABLED) {
+            FinancialRepository.initialize(context)
+            val db = FinancialRepository.open(context)
+            db.beginTransaction()
+            return StorageTarget(db, "documents", migrated = true)
+        }
+
         // 1. Prioritize RKStorage (catalystLocalStorage) - standard React Native AsyncStorage on Android
         val rkDbFile = context.getDatabasePath("RKStorage")
         if (rkDbFile.exists()) {
@@ -139,6 +148,7 @@ object StorageHelper {
     }
 
     private fun readValue(target: StorageTarget, key: String): String? {
+        if (target.migrated) return FinancialRepository.readValue(target.db, key)
         return try {
             val cursor = target.db.query(
                 target.tableName,
@@ -156,7 +166,24 @@ object StorageHelper {
         }
     }
 
+    private fun closeTarget(target: StorageTarget) {
+        try {
+            if (target.migrated && target.db.inTransaction()) {
+                try {
+                    if (!target.failed) {
+                        FinancialRepository.validateRelationships(target.db)
+                        target.db.setTransactionSuccessful()
+                    }
+                } finally { target.db.endTransaction() }
+            }
+        } finally { target.db.close() }
+    }
+
     private fun writeValue(target: StorageTarget, key: String, value: String): Boolean {
+        if (target.migrated) {
+            return try { FinancialRepository.writeValue(target.db, key, value); true }
+            catch (error: Exception) { target.failed = true; false }
+        }
         return try {
             val cursor = target.db.query(
                 target.tableName,
@@ -197,10 +224,11 @@ object StorageHelper {
             }
             if (list.isEmpty()) DEFAULT_ACCOUNTS else list
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to parse accounts", e)
             DEFAULT_ACCOUNTS
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -221,10 +249,11 @@ object StorageHelper {
             }
             if (list.isEmpty()) DEFAULT_CATEGORIES else list
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to parse categories", e)
             DEFAULT_CATEGORIES
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -264,10 +293,11 @@ object StorageHelper {
                 defaultCategoryId = if (obj.has("defaultCategoryId") && !obj.isNull("defaultCategoryId")) obj.optString("defaultCategoryId") else null
             )
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to parse quickAddConfig", e)
             QuickAddConfig()
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -284,9 +314,10 @@ object StorageHelper {
                 else -> "₹"
             }
         } catch (e: Exception) {
+            target.failed = true;
             "₹"
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -297,9 +328,10 @@ object StorageHelper {
             val obj = JSONObject(json)
             obj.optString("profileName", "").ifBlank { null }
         } catch (e: Exception) {
+            target.failed = true;
             null
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -310,9 +342,10 @@ object StorageHelper {
             val obj = JSONObject(json)
             obj.optString("appearance", "dark")
         } catch (e: Exception) {
+            target.failed = true;
             "dark"
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -320,7 +353,7 @@ object StorageHelper {
         val target = openStorage(context, createIfMissing = true) ?: return false
         return try {
             // Read current transactions
-            val currentJson = target.db.query(target.tableName, arrayOf("value"), "key = ?",
+            val currentJson = if (target.migrated) readValue(target, KEY_TRANSACTIONS) else target.db.query(target.tableName, arrayOf("value"), "key = ?",
                 arrayOf(KEY_TRANSACTIONS), null, null, null).use { cursor ->
                 if (cursor.moveToFirst()) {
                     cursor.getString(0) ?: throw IllegalStateException("Null financial history")
@@ -332,6 +365,7 @@ object StorageHelper {
                 try {
                     JSONArray(currentJson)
                 } catch (e: Exception) {
+            target.failed = true;
                     Log.e(TAG, "Financial history is unreadable; refusing to overwrite it", e)
                     return false
                 }
@@ -371,10 +405,11 @@ object StorageHelper {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to save transaction", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -384,16 +419,21 @@ object StorageHelper {
             target.db.beginTransaction()
             try {
                 target.db.execSQL("DELETE FROM ${target.tableName}")
+                if (target.migrated) {
+                    target.db.execSQL("DELETE FROM records")
+                    target.db.execSQL("UPDATE meta SET revision=revision+1 WHERE id=1")
+                }
                 target.db.setTransactionSuccessful()
                 true
             } finally {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to purge storage", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -407,6 +447,7 @@ object StorageHelper {
                 try {
                     JSONArray(currentJson)
                 } catch (e: Exception) {
+            target.failed = true;
                     JSONArray()
                 }
             }
@@ -438,10 +479,11 @@ object StorageHelper {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to save notification", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -588,10 +630,11 @@ object StorageHelper {
                 true
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to sync account cardLast4", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -613,10 +656,11 @@ object StorageHelper {
             }
             null
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to find merchant rule", e)
             null
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -629,7 +673,8 @@ object StorageHelper {
         return try {
             val currentJson = readValue(target, KEY_MERCHANT_RULES)
             val rulesArr = if (currentJson.isNullOrBlank()) JSONArray() else {
-                try { JSONArray(currentJson) } catch (e: Exception) { JSONArray() }
+                try { JSONArray(currentJson) } catch (e: Exception) {
+            target.failed = true; JSONArray() }
             }
 
             val newRule = QuickMerchantRule(
@@ -671,10 +716,11 @@ object StorageHelper {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to save merchant rule", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -699,14 +745,15 @@ object StorageHelper {
             }
             false
         } catch (e: Exception) {
+            target.failed = true;
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
     fun reconcileAccountBalance(context: Context, accountId: String, availableBalance: Double): Boolean {
-        Log.i(TAG, "Reconciling account $accountId with balance $availableBalance")
+        Log.i(TAG, "Reconciling account balance")
         return true
     }
 
@@ -738,24 +785,48 @@ object StorageHelper {
             }
             list
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to get transactions", e)
             emptyList()
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
     fun saveDeferredMoment(context: Context, momentJson: String): Boolean {
         val target = openStorage(context, createIfMissing = true) ?: return false
         return try {
+            val now = System.currentTimeMillis()
+            val ttlMs = 12 * 60 * 60 * 1000L // 12h expiry so stale popups never pile up
+            val incoming = JSONObject(momentJson)
+            val incomingTxnId = incoming.optString("transactionId", "")
+            val incomingType = incoming.optString("type", "")
+
             val currentJson = readValue(target, KEY_DEFERRED_MOMENTS)
-            val arr = if (currentJson.isNullOrBlank()) JSONArray() else {
-                try { JSONArray(currentJson) } catch (e: Exception) { JSONArray() }
+            val existingArr = if (currentJson.isNullOrBlank()) JSONArray() else {
+                try { JSONArray(currentJson) } catch (e: Exception) {
+                    target.failed = true; JSONArray()
+                }
             }
-            arr.put(JSONObject(momentJson))
+
+            val filtered = mutableListOf<JSONObject>()
+            for (i in 0 until existingArr.length()) {
+                val obj = existingArr.optJSONObject(i) ?: continue
+                val ts = obj.optLong("timestamp", 0L)
+                if (ts > 0L && now - ts > ttlMs) continue
+                val sameTxn = incomingTxnId.isNotBlank() && obj.optString("transactionId", "") == incomingTxnId
+                val sameType = incomingTxnId.isBlank() && incomingType.isNotBlank() && obj.optString("type", "") == incomingType
+                if (sameTxn || sameType) continue
+                filtered.add(obj)
+            }
+            filtered.add(incoming)
+            val capped = filtered.takeLast(3)
+            val nextArr = JSONArray()
+            capped.forEach { nextArr.put(it) }
+
             target.db.beginTransaction()
             try {
-                val success = writeValue(target, KEY_DEFERRED_MOMENTS, arr.toString())
+                val success = writeValue(target, KEY_DEFERRED_MOMENTS, nextArr.toString())
                 if (success) {
                     target.db.setTransactionSuccessful()
                 }
@@ -764,10 +835,11 @@ object StorageHelper {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to save deferred moment", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -776,17 +848,22 @@ object StorageHelper {
         return try {
             val currentJson = readValue(target, KEY_DEFERRED_MOMENTS) ?: return emptyList()
             val arr = JSONArray(currentJson)
+            val now = System.currentTimeMillis()
+            val ttlMs = 12 * 60 * 60 * 1000L
             val list = mutableListOf<String>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
+                val ts = obj.optLong("timestamp", 0L)
+                if (ts > 0L && now - ts > ttlMs) continue
                 list.add(obj.toString())
             }
             list
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to get deferred moments", e)
             emptyList()
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -804,10 +881,11 @@ object StorageHelper {
                 target.db.endTransaction()
             }
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to clear deferred moments", e)
             false
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -817,10 +895,11 @@ object StorageHelper {
             val raw = readValue(target, KEY_MONTHLY_BUDGET) ?: return null
             raw.toDoubleOrNull()
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to get monthly budget", e)
             null
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -840,10 +919,11 @@ object StorageHelper {
             }
             map
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to get category budgets", e)
             emptyMap()
         } finally {
-            target.db.close()
+            closeTarget(target)
         }
     }
 
@@ -856,7 +936,23 @@ object StorageHelper {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val status = obj.optString("status", "ACTIVE")
-                if (status.equals("CANCELLED", ignoreCase = true) || status.equals("PAUSED", ignoreCase = true)) continue
+                if (!status.equals("ACTIVE", ignoreCase = true)) continue
+                val paidKeys = mutableSetOf<String>()
+                val history = obj.optJSONArray("billingHistory")
+                if (history != null) {
+                    for (j in 0 until history.length()) {
+                        val rec = history.optJSONObject(j) ?: continue
+                        if (rec.optString("status", "").equals("PAID", ignoreCase = true)) {
+                            val occ = rec.optString("occurrenceKey", "")
+                            if (occ.isNotBlank()) paidKeys.add(occ)
+                            val dt = rec.optString("date", "")
+                            val subId = obj.optString("id", "")
+                            if (dt.isNotBlank() && subId.isNotBlank()) {
+                                paidKeys.add("$subId:$dt")
+                            }
+                        }
+                    }
+                }
                 list.add(
                     QuickRecurringPayment(
                         id = obj.optString("id", ""),
@@ -864,17 +960,41 @@ object StorageHelper {
                         amount = obj.optDouble("amount", 0.0),
                         frequency = obj.optString("frequency", "MONTHLY"),
                         status = status,
-                        nextDueDate = if (obj.has("nextDueDate")) obj.optString("nextDueDate") else null,
-                        accountId = if (obj.has("accountId")) obj.optString("accountId") else null
+                        nextDueDate = if (obj.has("nextDueDate") && !obj.isNull("nextDueDate")) obj.optString("nextDueDate") else null,
+                        accountId = if (obj.has("accountId") && !obj.isNull("accountId")) obj.optString("accountId") else null,
+                        currency = obj.optString("currency", "INR").ifBlank { "INR" },
+                        reminderEnabled = obj.optBoolean("reminderEnabled", true),
+                        reminderDaysBefore = obj.optInt("reminderDaysBefore", 1).coerceAtLeast(0),
+                        paidOccurrenceKeys = paidKeys
                     )
                 )
             }
             list
         } catch (e: Exception) {
+            target.failed = true;
             Log.e(TAG, "Failed to get recurring payments", e)
             emptyList()
         } finally {
-            target.db.close()
+            closeTarget(target)
+        }
+    }
+
+    fun getAllRecurringPaymentIds(context: Context): Set<String> {
+        val target = openStorage(context) ?: return emptySet()
+        return try {
+            val raw = readValue(target, KEY_RECURRING_PAYMENTS) ?: return emptySet()
+            val arr = JSONArray(raw)
+            val ids = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                if (id.isNotBlank()) ids.add(id)
+            }
+            ids
+        } catch (e: Exception) {
+            emptySet()
+        } finally {
+            closeTarget(target)
         }
     }
 
@@ -894,7 +1014,7 @@ object StorageHelper {
 
     fun verifyStorage(context: Context): StorageStatus {
         val target = openStorage(context) ?: return StorageStatus.OK // Defaults exist
-        target.db.close()
+        closeTarget(target)
         return StorageStatus.OK
     }
 }

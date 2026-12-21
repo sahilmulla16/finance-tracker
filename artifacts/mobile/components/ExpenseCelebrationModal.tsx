@@ -33,6 +33,12 @@ const INCOME_QUOTES = [
   "Clarity and peace of mind with every transaction.",
 ];
 
+const SAVINGS_QUOTES = [
+  "Small deposits today build big freedom tomorrow.",
+  "Every rupee saved is a vote for your future self.",
+  "Consistency turns goals into milestones.",
+];
+
 export function ExpenseCelebrationModal() {
   const { celebrationExpense, dismissCelebration, settings } = useFinance();
   const colors = useColors();
@@ -41,6 +47,8 @@ export function ExpenseCelebrationModal() {
   const quoteIndexRef = useRef(0);
 
   const isIncome = celebrationExpense?.type === "INCOME";
+  const isSavingsGoal = celebrationExpense?.type === "SAVINGS_GOAL";
+  const goalReached = Boolean(celebrationExpense?.goalReached);
 
   useEffect(() => {
     void preloadMascots(["completed", "income-popup"]);
@@ -48,8 +56,9 @@ export function ExpenseCelebrationModal() {
 
   useEffect(() => {
     if (celebrationExpense) {
-      const quotes =
-        celebrationExpense.type === "INCOME"
+      const quotes = isSavingsGoal
+        ? SAVINGS_QUOTES
+        : celebrationExpense.type === "INCOME"
           ? INCOME_QUOTES
           : ENLIGHTENMENT_QUOTES;
       quoteIndexRef.current = Math.floor(Math.random() * quotes.length);
@@ -91,14 +100,21 @@ export function ExpenseCelebrationModal() {
   const sym = currencySymbol(settings.currency || "INR");
   const formattedAmount = `${sym}${celebrationExpense.amount.toLocaleString()}`;
   const categoryLabel =
-    celebrationExpense.category || (isIncome ? "Income" : "Expense");
-  const quotes = isIncome ? INCOME_QUOTES : ENLIGHTENMENT_QUOTES;
+    celebrationExpense.category ||
+    (isSavingsGoal ? "Savings Goal" : isIncome ? "Income" : "Expense");
+  const quotes = isSavingsGoal
+    ? SAVINGS_QUOTES
+    : isIncome
+      ? INCOME_QUOTES
+      : ENLIGHTENMENT_QUOTES;
   const quote = quotes[quoteIndexRef.current % quotes.length];
 
   return (
     <Modal
       visible={Boolean(celebrationExpense)}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="fade"
       onRequestClose={handleDismiss}
     >
@@ -142,6 +158,14 @@ export function ExpenseCelebrationModal() {
             />
             <MascotGuide
               mascot={isIncome ? "income-popup" : "completed"}
+              animatedState={
+                isSavingsGoal
+                  ? goalReached
+                    ? "celebration"
+                    : "saving"
+                  : undefined
+              }
+              playing={Boolean(celebrationExpense)}
               size={140}
               floating
               glow
@@ -158,20 +182,38 @@ export function ExpenseCelebrationModal() {
                 ]}
               >
                 <Feather
-                  name={isIncome ? "arrow-down-left" : "check"}
+                  name={
+                    isSavingsGoal
+                      ? "trending-up"
+                      : isIncome
+                        ? "arrow-down-left"
+                        : "check"
+                  }
                   size={13}
                   color={colors.primary}
                 />
                 <Text
                   style={[styles.sparkleBadgeText, { color: colors.primary }]}
                 >
-                  {isIncome ? "INCOME RECEIVED" : "TRACKED IN 2 SECONDS"}
+                  {isSavingsGoal
+                    ? goalReached
+                      ? "GOAL ACHIEVED"
+                      : "SAVINGS DEPOSIT"
+                    : isIncome
+                      ? "INCOME RECEIVED"
+                      : "TRACKED IN 2 SECONDS"}
                 </Text>
               </View>
             </View>
 
             <Text style={[styles.title, { color: colors.fg }]}>
-              {isIncome ? "Income logged" : "Expense Logged! ✨"}
+              {isSavingsGoal
+                ? goalReached
+                  ? "Goal Reached! 🎉"
+                  : "Saved to Goal!"
+                : isIncome
+                  ? "Income logged"
+                  : "Expense Logged! ✨"}
             </Text>
 
             {/* Amount & Category Pill */}

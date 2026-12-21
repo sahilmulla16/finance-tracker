@@ -1,21 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  Animated,
+import React, { useEffect, useMemo, useRef } from "react";
+import { StyleProp, StyleSheet, Text, TextStyle, View } from "react-native";
+import Animated, {
+  cancelAnimation,
   Easing,
-  StyleProp,
-  StyleSheet,
-  Text,
-  TextStyle,
-  View,
-} from "react-native";
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated";
 import { spacing } from "@/constants/tokens";
 import { useColors } from "@/hooks/useColors";
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 export interface AnimatedOnboardingHeadlineProps {
   text: string;
   screenId?: string;
   highlightedWords?: string[];
+  highlightLineIndex?: number;
   highlightColor?: string;
   style?: StyleProp<TextStyle>;
   description?: string;
@@ -23,6 +26,7 @@ export interface AnimatedOnboardingHeadlineProps {
   active?: boolean;
   wordDuration?: number;
   wordStagger?: number;
+  lineDelay?: number;
   descriptionDuration?: number;
 }
 
@@ -36,6 +40,7 @@ interface ParsedWord {
 interface AnimatedWordProps {
   word: string;
   index: number;
+  lineIndex: number;
   isLastInLine: boolean;
   isHighlighted: boolean;
   highlightColor: string;
@@ -44,11 +49,14 @@ interface AnimatedWordProps {
   reducedMotion: boolean;
   duration: number;
   stagger: number;
+  lineDelay: number;
+  playKey: string;
 }
 
 function AnimatedWord({
   word,
   index,
+  lineIndex,
   isLastInLine,
   isHighlighted,
   highlightColor,
@@ -57,56 +65,67 @@ function AnimatedWord({
   reducedMotion,
   duration,
   stagger,
+  lineDelay,
+  playKey,
 }: AnimatedWordProps) {
-  // 0 = hidden (opacity: 0, translateY: 12dp), 1 = visible (opacity: 1, translateY: 0dp)
-  const animValue = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+  const lastPlayedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (reducedMotion) {
-      animValue.setValue(1);
+      progress.set(1);
       return;
     }
 
-    if (active) {
-      animValue.stopAnimation();
-      animValue.setValue(0);
-
-      const delay = index * stagger;
-      const animation = Animated.timing(animValue, {
-        toValue: 1,
-        duration,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      });
-
-      animation.start();
-
-      return () => {
-        animValue.stopAnimation();
-      };
-    } else {
-      animValue.stopAnimation();
-      animValue.setValue(0);
+    if (!active) {
+      cancelAnimation(progress);
+      progress.set(0);
+      lastPlayedRef.current = null;
+      return;
     }
-  }, [active, index, reducedMotion, animValue, duration, stagger]);
 
-  const opacity = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 1],
-  });
+    if (lastPlayedRef.current === playKey) {
+      return;
+    }
+    lastPlayedRef.current = playKey;
 
-  const translateY = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [12, 0],
+    progress.set(0);
+    progress.set(
+      withDelay(
+        lineIndex * lineDelay + index * stagger,
+        withTiming(1, {
+          duration,
+          easing: EASE_OUT,
+        }),
+      ),
+    );
+
+    return () => {
+      cancelAnimation(progress);
+    };
+  }, [
+    active,
+    index,
+    lineIndex,
+    lineDelay,
+    reducedMotion,
+    progress,
+    duration,
+    stagger,
+    playKey,
+  ]);
+
+  const animStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return {
+      opacity: p,
+      transform: [{ translateY: reducedMotion ? 0 : (1 - p) * 11 }],
+    };
   });
 
   return (
     <Animated.View
-      style={{
-        opacity,
-        transform: [{ translateY }],
-      }}
+      style={animStyle}
       accessibilityElementsHidden={true}
       importantForAccessibility="no"
     >
@@ -123,129 +142,30 @@ function AnimatedWord({
   );
 }
 
-function AnimatedDescription({
-  text,
-  delay,
-  duration,
-  style,
-  active,
-  reducedMotion,
-}: {
-  text: string;
-  delay: number;
-  duration: number;
-  style?: StyleProp<TextStyle>;
-  active: boolean;
-  reducedMotion: boolean;
-}) {
-  const animValue = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-
-  useEffect(() => {
-    if (reducedMotion) {
-      animValue.setValue(1);
-      return;
-    }
-
-    if (active) {
-      animValue.stopAnimation();
-      animValue.setValue(0);
-
-      const animation = Animated.timing(animValue, {
-        toValue: 1,
-        duration,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      });
-
-      animation.start();
-
-      return () => {
-        animValue.stopAnimation();
-      };
-    } else {
-      animValue.stopAnimation();
-      animValue.setValue(0);
-    }
-  }, [active, delay, reducedMotion, animValue, duration]);
-
-  const opacity = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 1],
-  });
-
-  const translateY = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [8, 0],
-  });
-
-  return (
-    <Animated.View
-      style={{
-        opacity,
-        transform: [{ translateY }],
-      }}
-      accessible={true}
-      accessibilityRole="text"
-      accessibilityLabel={text}
-    >
-      <Text style={style}>{text}</Text>
-    </Animated.View>
-  );
-}
-
 /**
- * AnimatedOnboardingHeadline
- *
- * Implements a premium word-by-word fade-up animation for onboarding headlines
- * across all Zeno Finance onboarding screens using React Native's hardware-accelerated
- * native driver with refined, comfortable deliberate pacing.
- *
- * Specifications:
- * - Word initial state: opacity 0, translateY 12dp
- * - Word final state: opacity 1, translateY 0dp
- * - Deliberate pacing: 480ms duration, 125ms stagger (index * 125ms)
- * - Easing: Easing.out(Easing.cubic)
- * - Description initial state: opacity 0, translateY 8dp
- * - Description delay: 180ms after final word completes ((words.length - 1) * 125 + 480 + 180 ms)
- * - Description duration: 400ms
- * - Reduced motion: fully supported via AccessibilityInfo.isReduceMotionEnabled()
- * - Accessibility: single unified accessible header announcing complete sentence
- * - Hardware acceleration: useNativeDriver: true (zero JS thread overhead, 60fps)
+ * Editorial word-by-word fade-up headline running on the Reanimated UI thread.
  */
 export function AnimatedOnboardingHeadline({
   text,
-  screenId: _screenId,
+  screenId,
   highlightedWords,
+  highlightLineIndex,
   highlightColor,
   style,
   description,
   descriptionStyle,
   active = true,
-  wordDuration = 480,
-  wordStagger = 125,
-  descriptionDuration = 400,
+  wordDuration = 260,
+  wordStagger = 45,
+  lineDelay = 0,
+  descriptionDuration = 240,
 }: AnimatedOnboardingHeadlineProps) {
   const colors = useColors();
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      setReducedMotion(Boolean(enabled));
-    });
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      (enabled) => setReducedMotion(Boolean(enabled)),
-    );
-    return () => {
-      sub?.remove?.();
-    };
-  }, []);
+  const reducedMotion = Boolean(useReducedMotion());
 
   const resolvedHighlightColor =
-    highlightColor ?? (colors.isDark ? "#3DDC97" : colors.primary);
+    highlightColor ?? (colors.isDark ? "#B7FF63" : colors.primary);
 
-  // Extract layout/container margins while passing typography properties to Text
   const flatStyle = StyleSheet.flatten(style) || {};
   const {
     marginBottom = spacing[2],
@@ -260,24 +180,25 @@ export function AnimatedOnboardingHeadline({
     ...wordTextStyle
   } = flatStyle;
 
-  // Split lines and words preserving order, punctuation, and manual line breaks
   const parsedLines: ParsedWord[][] = useMemo(() => {
     let counter = 0;
-    return text.split("\n").map((line) => {
+    return text.split("\n").map((line, lineIdx) => {
       const tokens = line.trim().split(/\s+/).filter(Boolean);
       return tokens.map((token, index) => {
         const isLastInLine = index === tokens.length - 1;
         const cleanToken = token.replace(/[.,!?;:]/g, "").toLowerCase();
-        const isHighlighted = Boolean(
-          highlightedWords &&
-            highlightedWords.some((hw) => {
-              const cleanHw = hw.replace(/[.,!?;:]/g, "").toLowerCase();
-              return (
-                hw.toLowerCase() === token.toLowerCase() ||
-                cleanHw === cleanToken
-              );
-            }),
-        );
+        const isHighlighted =
+          highlightLineIndex === lineIdx ||
+          Boolean(
+            highlightedWords &&
+              highlightedWords.some((hw) => {
+                const cleanHw = hw.replace(/[.,!?;:]/g, "").toLowerCase();
+                return (
+                  hw.toLowerCase() === token.toLowerCase() ||
+                  cleanHw === cleanToken
+                );
+              }),
+          );
         const item: ParsedWord = {
           word: token,
           globalIndex: counter,
@@ -288,58 +209,89 @@ export function AnimatedOnboardingHeadline({
         return item;
       });
     });
-  }, [text, highlightedWords]);
+  }, [text, highlightedWords, highlightLineIndex]);
 
-  const totalWords = useMemo(() => {
-    return parsedLines.reduce((acc, line) => acc + line.length, 0);
-  }, [parsedLines]);
+  const totalWords = useMemo(
+    () => parsedLines.reduce((acc, line) => acc + line.length, 0),
+    [parsedLines],
+  );
 
-  // Description delay: comfortably after the final headline word finishes
-  const descriptionDelay = useMemo(() => {
-    if (totalWords <= 0) return 0;
-    return (totalWords - 1) * wordStagger + wordDuration + 180;
-  }, [totalWords, wordStagger, wordDuration]);
+  const descProgress = useSharedValue(reducedMotion ? 1 : 0);
+  const playKey = `${screenId ?? "default"}::${text}`;
+
+  useEffect(() => {
+    if (!description) return;
+    if (reducedMotion) {
+      descProgress.set(1);
+      return;
+    }
+    if (!active) {
+      cancelAnimation(descProgress);
+      descProgress.set(0);
+      return;
+    }
+    const delay =
+      totalWords > 0 ? (totalWords - 1) * wordStagger + wordDuration + 80 : 0;
+    descProgress.set(0);
+    descProgress.set(
+      withDelay(delay, withTiming(1, { duration: descriptionDuration, easing: EASE_OUT })),
+    );
+    return () => cancelAnimation(descProgress);
+  }, [
+    description,
+    active,
+    reducedMotion,
+    totalWords,
+    wordStagger,
+    wordDuration,
+    descriptionDuration,
+    descProgress,
+    playKey,
+  ]);
+
+  const descStyle = useAnimatedStyle(() => {
+    const p = descProgress.get();
+    return {
+      opacity: p,
+      transform: [{ translateY: reducedMotion ? 0 : (1 - p) * 6 }],
+    };
+  });
+
+  const justifyContent =
+    textAlign === "left"
+      ? "flex-start"
+      : textAlign === "right"
+        ? "flex-end"
+        : "center";
 
   return (
     <View style={styles.container}>
       <View
-        style={[
-          styles.headlineWrapper,
-          {
-            marginBottom,
-            marginTop,
-            marginVertical,
-            marginHorizontal,
-            margin,
-            alignSelf,
-            width: width ?? "100%",
-            maxWidth,
-          },
-        ]}
+        style={{
+          marginBottom: description ? marginBottom : 0,
+          marginTop,
+          marginVertical,
+          marginHorizontal,
+          margin,
+          alignSelf,
+          width,
+          maxWidth,
+        }}
         accessible={true}
         accessibilityRole="header"
-        accessibilityLabel={text}
+        accessibilityLabel={text.replace(/\n/g, " ")}
       >
         {parsedLines.map((lineWords, lineIdx) => (
           <View
             key={`line-${lineIdx}`}
-            style={[
-              styles.lineRow,
-              {
-                justifyContent:
-                  textAlign === "left"
-                    ? "flex-start"
-                    : textAlign === "right"
-                    ? "flex-end"
-                    : "center",
-              },
-            ]}
+            style={[styles.lineRow, { justifyContent }]}
           >
             {lineWords.map((item) => (
               <AnimatedWord
-                key={`word-${item.globalIndex}-${item.word}`}
+                key={`${playKey}-${item.globalIndex}`}
                 word={item.word}
                 index={item.globalIndex}
+                lineIndex={lineIdx}
                 isLastInLine={item.isLastInLine}
                 isHighlighted={item.isHighlighted}
                 highlightColor={resolvedHighlightColor}
@@ -348,6 +300,8 @@ export function AnimatedOnboardingHeadline({
                 reducedMotion={reducedMotion}
                 duration={wordDuration}
                 stagger={wordStagger}
+                lineDelay={lineDelay}
+                playKey={playKey}
               />
             ))}
           </View>
@@ -355,14 +309,9 @@ export function AnimatedOnboardingHeadline({
       </View>
 
       {description ? (
-        <AnimatedDescription
-          text={description}
-          delay={descriptionDelay}
-          duration={descriptionDuration}
-          style={descriptionStyle}
-          active={active}
-          reducedMotion={reducedMotion}
-        />
+        <Animated.View style={descStyle}>
+          <Text style={descriptionStyle}>{description}</Text>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -371,15 +320,10 @@ export function AnimatedOnboardingHeadline({
 const styles = StyleSheet.create({
   container: {
     width: "100%",
-    alignItems: "center",
-  },
-  headlineWrapper: {
-    alignItems: "center",
-    justifyContent: "center",
   },
   lineRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: "baseline",
   },
 });

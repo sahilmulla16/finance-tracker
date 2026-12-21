@@ -133,6 +133,8 @@ export function MerchantMemoryModal({
     <Modal
       visible={isVisible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="fade"
       onRequestClose={handleBackdropDismiss}
     >

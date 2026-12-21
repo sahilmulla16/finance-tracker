@@ -3,6 +3,7 @@ package com.sahilmulla.pocketflow.quickadd
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -162,12 +163,12 @@ class UpiNotificationListenerService : NotificationListenerService() {
         clearOldDeduplicationCache()
 
         if (isDuplicate(this, payment, now)) {
-            Log.d(TAG, "Duplicate transaction notification suppressed: ${payment.amount} to ${payment.merchant}")
+            Log.d(TAG, "Duplicate transaction notification suppressed")
             return
         }
         recordPayment(this, payment, now)
 
-        Log.i(TAG, "Valid transaction detected: ${payment.amount} to ${payment.merchant} via $pkgName (Bank: ${payment.bankName}, Suffix: ${payment.accountSuffix})")
+        Log.i(TAG, "Valid transaction notification detected (direction=${payment.direction}, source=$pkgName)")
 
         // 5. Account Matching & Merchant Memory Lookup
         val isCardTxn = !payment.cardLast4.isNullOrBlank()
@@ -225,7 +226,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
                 )
 
                 onPaymentDetectedListener?.invoke(payment)
-                Log.i(TAG, "Auto-tracked refund of ${payment.amount} for ${payment.merchant} -> ${matchedAccount.name}")
+                Log.i(TAG, "Auto-tracked refund transaction")
                 return
             }
         }
@@ -270,7 +271,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
                     )
 
                     onPaymentDetectedListener?.invoke(payment)
-                    Log.i(TAG, "Auto-tracked transfer of ${payment.amount} from ${matchedAccount.name} to ${matchedToAccount.name}")
+                    Log.i(TAG, "Auto-tracked inter-account transfer")
                     return
                 }
             }
@@ -340,7 +341,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
                 // Notify foreground listener (React Native UI sync)
                 onPaymentDetectedListener?.invoke(payment)
 
-                Log.i(TAG, "Zero-touch auto-tracked ${payment.amount} ($txnType) for ${payment.merchant} -> ${merchantRule.categoryName} (${matchedAccount.name})")
+                Log.i(TAG, "Zero-touch auto-tracked $txnType transaction")
                 return
             }
         }
@@ -510,5 +511,16 @@ class UpiNotificationListenerService : NotificationListenerService() {
 
         val notifId = (payment.timestamp % 100000).toInt()
         notificationManager.notify(notifId, notification)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                requestRebind(ComponentName(this, UpiNotificationListenerService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to request notification listener rebind", e)
+            }
+        }
     }
 }

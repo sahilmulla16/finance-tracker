@@ -328,7 +328,11 @@ export function AnimatedCardDeck({
       const currentIds = cards.map((c) => c.id);
       const preserved = prevOrder.filter((id) => currentIds.includes(id));
       const added = currentIds.filter((id) => !preserved.includes(id));
-      return [...preserved, ...added];
+      const nextOrder = [...preserved, ...added];
+      return nextOrder.length === prevOrder.length &&
+        nextOrder.every((id, index) => id === prevOrder[index])
+        ? prevOrder
+        : nextOrder;
     });
   }, [cards]);
 
@@ -453,6 +457,7 @@ export function AnimatedCardDeck({
                   name={card.name}
                   displayName={card.account?.displayName}
                   type={card.type}
+                  cardType={card.account?.cardType}
                   balance={card.balance}
                   currency={(settings.currency || card.currency) as any}
                   last4={card.last4}

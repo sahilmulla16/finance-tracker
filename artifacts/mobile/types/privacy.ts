@@ -83,13 +83,33 @@ export type PolicyVersionInfo = {
 };
 
 export const CURRENT_POLICY_VERSION: PolicyVersionInfo = {
-  version: "v1.0",
-  effectiveDate: "September 2026",
-  summary: "Initial DPDP-focused privacy notice and data protection controls.",
+  version: "v2.0",
+  effectiveDate: "December 7, 2026",
+  summary:
+    "Comprehensive update covering Supabase Auth, Zeno Moments, Smart Renewals, Accounts & Wallet, local Zeno AI, voice entry, Sentry/PostHog/Expo disclosures, and DPDP Act 2023 / Rules 2025 alignment.",
 };
 
+export const CURRENT_TERMS_VERSION: PolicyVersionInfo = {
+  version: "v2.0",
+  effectiveDate: "December 7, 2026",
+  summary:
+    "Comprehensive Terms & Conditions covering eligibility, financial disclaimers, Smart Auto-Track, Quick Add, Zeno Moments, Zeno Plus & promotional access, and Indian governing law.",
+};
+
+export const LEGAL_METADATA = {
+  appName: "Zeno Finance",
+  developerIdentifier: "sahilpvt (Zeno Finance)",
+  androidPackage: "com.sahilmulla.pocketflow",
+  officialDomain: "https://zeno.sahiltech.app",
+  plannedUrls: {
+    privacy: "https://zeno.sahiltech.app/privacy",
+    terms: "https://zeno.sahiltech.app/terms",
+    deleteAccount: "https://zeno.sahiltech.app/delete-account",
+  },
+} as const;
+
 export const PRIVACY_CONTACT = {
-  name: "Zeno Privacy Contact",
+  name: "Zeno Privacy & Grievance Contact",
   email: "privacy@zeno.app",
   role: "Privacy & Grievance Contact",
   address: "India",

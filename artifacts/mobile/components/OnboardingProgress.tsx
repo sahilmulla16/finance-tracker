@@ -1,7 +1,9 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { radius } from "@/constants/tokens";
 import { useColors } from "@/hooks/useColors";
+import { hexWithAlpha } from "@/components/onboarding/onboardingTheme";
 
 interface OnboardingProgressProps {
   totalSteps: number;
@@ -11,8 +13,8 @@ interface OnboardingProgressProps {
 }
 
 /**
- * Minimal progress indicator inspired by modern financial apps.
- * Subtle, non-intrusive dots indicating onboarding journey progress.
+ * Minimal progress indicator for Zeno Flow.
+ * Uses Reanimated CSS transitions for smooth UI-thread pill expansion.
  */
 export function OnboardingProgress({
   totalSteps,
@@ -24,22 +26,34 @@ export function OnboardingProgress({
 
   const resolvedActiveColor = activeColor || colors.primary;
   const resolvedInactiveColor =
-    inactiveColor || (colors.isDark ? "#262C28" : "#E2E8E0");
+    inactiveColor ||
+    (colors.isDark ? "rgba(255,255,255,0.16)" : hexWithAlpha(colors.primary, 0.16));
+  const resolvedCompletedColor = hexWithAlpha(resolvedActiveColor, 0.42);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 1, max: totalSteps, now: currentStep + 1 }}
+    >
       {Array.from({ length: totalSteps }).map((_, idx) => {
         const isActive = idx === currentStep;
+        const isCompleted = idx < currentStep;
         return (
-          <View
+          <Animated.View
             key={idx}
             style={[
               styles.dot,
-              isActive ? styles.activeDot : styles.inactiveDot,
               {
+                width: isActive ? 22 : 6,
                 backgroundColor: isActive
                   ? resolvedActiveColor
-                  : resolvedInactiveColor,
+                  : isCompleted
+                    ? resolvedCompletedColor
+                    : resolvedInactiveColor,
+                transitionProperty: ["width", "backgroundColor"],
+                transitionDuration: "260ms",
+                transitionTimingFunction: "ease-out",
               },
             ]}
           />
@@ -54,17 +68,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     paddingVertical: 8,
   },
   dot: {
-    height: 6,
+    height: 5,
     borderRadius: radius.full,
-  },
-  activeDot: {
-    width: 22,
-  },
-  inactiveDot: {
-    width: 6,
   },
 });

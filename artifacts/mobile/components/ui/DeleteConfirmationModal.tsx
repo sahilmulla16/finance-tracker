@@ -44,6 +44,8 @@ export function DeleteConfirmationModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="fade"
       onRequestClose={handleCancel}
     >

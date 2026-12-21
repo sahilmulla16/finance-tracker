@@ -340,7 +340,7 @@ class UpiNotificationParserTest {
     // STRICT REJECTION TESTS (Must return null)
 
     @Test
-    fun testReject_IncomingBankCreditSms() {
+    fun test_BankCreditIsIncome() {
         val result = UpiNotificationParser.parse(
             packageName = "com.google.android.apps.messaging",
             title = "VK-MAHABK",
@@ -348,11 +348,13 @@ class UpiNotificationParserTest {
             bigText = null,
             postTime = now
         )
-        assertNull("Incoming bank credit must never be recorded as expense", result)
+        assertNotNull(result)
+        assertEquals("INCOME", result!!.direction)
+        assertEquals(100.0, result.amount, 0.001)
     }
 
     @Test
-    fun testReject_IncomingPaymentReceivedGPay() {
+    fun test_ReceivedPaymentIsIncome() {
         val result = UpiNotificationParser.parse(
             packageName = "com.google.android.apps.nbu.paisa.user",
             title = "Google Pay",
@@ -360,7 +362,9 @@ class UpiNotificationParserTest {
             bigText = null,
             postTime = now
         )
-        assertNull("Incoming payment must never be recorded as expense", result)
+        assertNotNull(result)
+        assertEquals("INCOME", result!!.direction)
+        assertEquals(500.0, result.amount, 0.001)
     }
 
     @Test
@@ -424,7 +428,7 @@ class UpiNotificationParserTest {
     }
 
     @Test
-    fun testReject_Refund() {
+    fun test_RefundIsNotExpense() {
         val result = UpiNotificationParser.parse(
             packageName = "com.phonepe.app",
             title = "PhonePe",
@@ -432,7 +436,9 @@ class UpiNotificationParserTest {
             bigText = null,
             postTime = now
         )
-        assertNull("Refund must never be recorded as expense", result)
+        assertNotNull(result)
+        assertEquals("REFUND", result!!.direction)
+        assertEquals(249.0, result.amount, 0.001)
     }
 
     @Test
