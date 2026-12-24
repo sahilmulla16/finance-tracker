@@ -122,8 +122,8 @@ object ZenoOverlayManager {
                     gravity = Gravity.CENTER
                 }
 
-                val currentLang = ZenoMomentsSettings.getLanguage(context)
-                val maskAmounts = ZenoMomentsSettings.isMaskAmountsEnabled(context)
+                val currentLang = ZenoMomentsSettings.getLanguage(appContext)
+                val maskAmounts = ZenoMomentsSettings.isMaskAmountsEnabled(appContext)
                 var currentContent = ZenoMomentsTranslations.getContent(
                     type = currentType,
                     language = currentLang,
@@ -136,27 +136,27 @@ object ZenoOverlayManager {
                     daysUntilDue = currentDaysUntilDue
                 )
 
-                // Root Container
-                val rootLayout = FrameLayout(context).apply {
+                // Root Container (use applicationContext so background WindowManager never fails)
+                val rootLayout = FrameLayout(appContext).apply {
                     isClickable = true
                     isFocusable = true
                 }
 
-                // Existing Zeno Design Scheme Card Background
-                val cardLayout = LinearLayout(context).apply {
+                // New Zeno Redesign Card Background (Obsidian emerald glass)
+                val cardLayout = LinearLayout(appContext).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
-                    val pHoriz = dpToPx(context, 16)
-                    val pVert = dpToPx(context, 18)
+                    val pHoriz = dpToPx(appContext, 18)
+                    val pVert = dpToPx(appContext, 20)
                     setPadding(pHoriz, pVert, pHoriz, pVert)
 
                     val bgDrawable = GradientDrawable().apply {
-                        setColor(Color.parseColor("#171A18")) // Canonical Zeno card background
-                        cornerRadius = dpToPx(context, 28).toFloat() // radius.hero
-                        setStroke((1.5f * context.resources.displayMetrics.density).toInt(), Color.parseColor("#4D3DDC97")) // 30% primary emerald border
+                        setColor(Color.parseColor("#111914")) // New redesign dark emerald surface
+                        cornerRadius = dpToPx(appContext, 28).toFloat()
+                        setStroke((1.2f * appContext.resources.displayMetrics.density).toInt(), Color.parseColor("#338AE2BB"))
                     }
                     background = bgDrawable
-                    elevation = dpToPx(context, 16).toFloat()
+                    elevation = dpToPx(appContext, 18).toFloat()
                 }
 
                 // 1. Top Header Row: Language Dropdown (Top-Left) + Spacer + Close X (Top-Right)
@@ -336,21 +336,21 @@ object ZenoOverlayManager {
                 applyTactileTouch(dismissBtn)
                 actionRow.addView(dismissBtn)
 
-                // Primary CTA (e.g. View Spending / बजट देखें)
-                val primaryCtaBtn = TextView(context).apply {
+                // Primary CTA (View Budget / View Renewal / Ask Zeno AI)
+                val primaryCtaBtn = TextView(appContext).apply {
                     text = "${currentContent.primaryCta} →"
-                    setTextColor(Color.parseColor("#090B0A")) // Contrast dark
+                    setTextColor(Color.parseColor("#082B22")) // Contrast dark green
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#3DDC97")) // Radiant brand emerald
-                        cornerRadius = dpToPx(context, 23).toFloat() // Full pill radius
+                        setColor(Color.parseColor("#95F1C9")) // New redesign mint primary CTA
+                        cornerRadius = dpToPx(appContext, 23).toFloat()
                     }
                     setOnClickListener {
                         dismissOverlay()
-                        launchZenoApp(context)
+                        launchZenoApp(appContext)
                     }
                 }
                 applyTactileTouch(primaryCtaBtn)
@@ -519,6 +519,28 @@ object ZenoOverlayManager {
         }
     }
 
+    private fun getAiQueryForMoment(type: ZenoMomentType, merchant: String): String {
+        return when (type) {
+            ZenoMomentType.SPENDING_REALITY_CHECK -> "Where is my money going?"
+            ZenoMomentType.BUDGET_WARNING,
+            ZenoMomentType.BUDGET_EXCEEDED -> "How healthy is my budget?"
+            ZenoMomentType.UPI_MACHINE -> "Show my recent transactions"
+            ZenoMomentType.SALARY_CELEBRATION -> "How much did I save this month?"
+            ZenoMomentType.SALARY_VANISHING -> "How much did I spend this month?"
+            ZenoMomentType.SMALL_EXPENSE_TRAP -> "Find leaks in my spending"
+            ZenoMomentType.SUBSCRIPTION_REMINDER,
+            ZenoMomentType.RENEWAL_REMINDER,
+            ZenoMomentType.UPCOMING_COMMITMENTS,
+            ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY -> "Show my recurring subscriptions"
+            ZenoMomentType.SAVINGS_ACHIEVEMENT -> "See my savings goals"
+            ZenoMomentType.NO_SPEND_CHAMPION -> "How healthy is my budget?"
+            ZenoMomentType.MERCHANT_LOYALTY ->
+                if (merchant.isNotBlank()) "How much did I spend at $merchant?" else "Biggest expenses"
+            ZenoMomentType.MONTHLY_WRAPPED -> "Monthly summary"
+            else -> "Where is my money going?"
+        }
+    }
+
     private fun launchZenoApp(context: Context) {
         try {
             val deepLinkUri = when (currentType) {
@@ -528,11 +550,26 @@ object ZenoOverlayManager {
                 }
                 ZenoMomentType.UPCOMING_COMMITMENTS,
                 ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY -> "zeno://subscriptions"
-                else -> "zeno://spending"
+                ZenoMomentType.BUDGET_WARNING,
+                ZenoMomentType.BUDGET_EXCEEDED -> "zeno://budgets"
+                else -> {
+                    val query = Uri.encode(getAiQueryForMoment(currentType, currentMerchant))
+                    "zeno://ai?query=$query&autoSubmit=true"
+                }
             }
 
-            // First try deep link
+            val fallbackRoute = when (currentType) {
+                ZenoMomentType.RENEWAL_REMINDER,
+                ZenoMomentType.UPCOMING_COMMITMENTS,
+                ZenoMomentType.SUBSCRIPTION_SPENDING_SUMMARY -> "/subscriptions"
+                ZenoMomentType.BUDGET_WARNING,
+                ZenoMomentType.BUDGET_EXCEEDED -> "/(tabs)/budgets"
+                else -> "/(tabs)/ai"
+            }
+
+            // First try explicit deep link into Zeno
             val deepLinkIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUri)).apply {
+                setPackage(context.packageName)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             if (deepLinkIntent.resolveActivity(context.packageManager) != null) {
@@ -540,10 +577,14 @@ object ZenoOverlayManager {
                 return
             }
 
-            // Fallback to launch intent
+            // Fallback to launch intent with route + query extras
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("route", if (deepLinkUri.startsWith("zeno://subscriptions")) "/subscriptions" else "/(tabs)/expenses")
+                putExtra("route", fallbackRoute)
+                if (fallbackRoute == "/(tabs)/ai") {
+                    putExtra("query", getAiQueryForMoment(currentType, currentMerchant))
+                    putExtra("autoSubmit", "true")
+                }
             }
             if (launchIntent != null) {
                 context.startActivity(launchIntent)

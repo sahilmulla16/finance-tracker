@@ -50,14 +50,14 @@
     "expo-linear-gradient": "~15.0.8",
     "expo-linking": "~8.0.10",
     "expo-router": "~6.0.17",
-    "expo-splash-screen": "~31.0.12",
+  
     "expo-status-bar": "~3.0.9",
     "expo-symbols": "~1.0.8",
     "expo-system-ui": "~6.0.9",
     "expo-web-browser": "~15.0.10",
     "metro-runtime": "0.83.3",
     "react": "catalog:",
-    "react-dom": "catalog:",
+      "expo-splash-screen": "~31.0.12","react-dom": "catalog:",
     "react-native": "0.81.5",
     "react-native-gesture-handler": "~2.28.0",
     "react-native-reanimated": "~4.1.1",
@@ -71,10 +71,13 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "@expo-google-fonts/dm-sans": "^0.4.2",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@sentry/react-native": "8.32.0",
     "@supabase/supabase-js": "^2.118.0",
     "expo": "~54.0.37",
+    "expo-asset": "~12.0.14",
+    "expo-audio": "~1.1.1",
     "expo-auth-session": "~7.0.11",
     "expo-crypto": "~15.0.9",
     "expo-dev-client": "~6.0.21",
@@ -85,6 +88,7 @@
     "expo-sharing": "~14.0.8",
     "expo-updates": "~29.0.20",
     "expo-video": "~3.0.16",
+    "lucide-react-native": "^1.94.0",
     "posthog-react-native": "4.83.0",
     "react": "19.1.0",
     "react-native": "0.81.5"

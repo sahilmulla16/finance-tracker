@@ -18,6 +18,7 @@ import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { spacing, radius, fontSize, fontWeight } from '@/constants/tokens';
 import { ZenoMomentsService } from '@/services/zenoMoments';
+import { Pet } from '@/components/redesign/Pet';
 
 export default function ZenoMomentsPermissionScreen() {
   const colors = useColors();
@@ -131,11 +132,7 @@ export default function ZenoMomentsPermissionScreen() {
       >
         {/* Mascot Hero */}
         <View style={styles.heroContainer}>
-          <Image
-            source={require('@/assets/images/mascots/income-popup.webp')}
-            style={styles.heroMascot}
-            resizeMode="contain"
-          />
+          <Pet size={120} pose={1} celebrate={false} />
           <View style={styles.badgePill}>
             <Text style={styles.badgeText}>✨ NATIVE FLOATING POPUPS</Text>
           </View>

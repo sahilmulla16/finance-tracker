@@ -20,6 +20,7 @@ import * as Haptics from "expo-haptics";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { spacing, radius, fontWeight } from "@/constants/tokens";
 import { useColors } from "@/hooks/useColors";
+import { useT } from "@/components/redesign/ui";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -124,7 +125,16 @@ export function TutorialVideoModal({
   onSuccess,
 }: TutorialVideoModalProps) {
   const insets = useSafeAreaInsets();
-  const colors = useColors();
+  const baseColors = useColors();
+  const t = useT();
+  const colors = React.useMemo(
+    () => ({
+      ...baseColors,
+      primary: t.button,
+      onPrimary: t.buttonText,
+    }),
+    [baseColors, t.button, t.buttonText],
+  );
   const isDark = colors.isDark;
   const config = TUTORIAL_CONFIGS[feature] || TUTORIAL_CONFIGS.quick_add;
 

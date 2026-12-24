@@ -191,6 +191,11 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
         router.push('/subscriptions' as any);
       }
     } else if (
+      moment.type === 'budget_warning' ||
+      moment.type === 'budget_exceeded'
+    ) {
+      router.push('/(tabs)/budgets' as any);
+    } else if (
       moment.type === 'upcoming_commitments' ||
       moment.type === 'subscription_spending_summary'
     ) {
@@ -233,13 +238,13 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
           accessibilityLabel="Dismiss popup"
         />
 
-        {/* Existing Zeno Design Scheme Card */}
+        {/* New Redesign Zeno Moments Card */}
         <Animated.View
           style={[
             styles.card,
             {
-              backgroundColor: colors.surface,
-              borderColor: `${colors.primary}35`,
+              backgroundColor: colors.isDark ? '#111914' : '#FFFFFF',
+              borderColor: colors.isDark ? 'rgba(138, 226, 187, 0.22)' : '#DFE8E4',
               opacity: opacityAnim,
               transform: [{ scale: scaleAnim }],
             },
@@ -355,16 +360,25 @@ export const ZenoMomentModal: React.FC<ZenoMomentModalProps> = ({
               onPress={handlePrimaryAction}
               style={({ pressed }) => [
                 styles.primaryCtaBtn,
-                { backgroundColor: colors.primary },
+                { backgroundColor: colors.isDark ? '#95F1C9' : '#074D40' },
                 pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
               ]}
               accessibilityRole="button"
               accessibilityLabel={content.primaryCta || 'View Spending'}
             >
-              <Text style={[styles.primaryCtaText, { color: colors.onPrimary }]}>
+              <Text
+                style={[
+                  styles.primaryCtaText,
+                  { color: colors.isDark ? '#082B22' : '#FFFFFF' },
+                ]}
+              >
                 {content.primaryCta || 'View Spending'}
               </Text>
-              <Feather name="arrow-right" size={15} color={colors.onPrimary} />
+              <Feather
+                name="arrow-right"
+                size={15}
+                color={colors.isDark ? '#082B22' : '#FFFFFF'}
+              />
             </Pressable>
           </View>
         </Animated.View>

@@ -155,6 +155,7 @@ function ClassicTabLayout() {
           name="ai"
           options={{
             title: "Zeno AI",
+            tabBarStyle: { display: "none" },
             tabBarIcon: ({ color, focused }) => (
               <ZenoNavLogo color={color} size={22} focused={focused} />
             ),

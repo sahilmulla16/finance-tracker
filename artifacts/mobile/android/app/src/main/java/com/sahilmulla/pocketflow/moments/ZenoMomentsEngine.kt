@@ -215,10 +215,13 @@ object ZenoMomentsEngine {
             put("transactionId", transaction.id)
         }
 
-        // Privacy rule: Never show floating popup if screen is locked or in quiet hours
+        // Privacy rule: Never show floating popup over lock screen or during quiet hours.
+        // Only defer when locked or waiting for permission (avoid stale popups piling up on app reopen).
         if (isLocked || isInQuietHours || isCooldownActive || !floatingEnabled || !canDrawOverlays) {
-            Log.i(TAG, "Moment qualified (${candidateType.key}) but deferred: isLocked=$isLocked, quiet=$isInQuietHours, cooldown=$isCooldownActive, canDraw=$canDrawOverlays")
-            StorageHelper.saveDeferredMoment(context, momentJson.toString())
+            Log.i(TAG, "Moment qualified (${candidateType.key}) skipped for live overlay: isLocked=$isLocked, quiet=$isInQuietHours, cooldown=$isCooldownActive, floating=$floatingEnabled, canDraw=$canDrawOverlays")
+            if (isBudgetAlert && (isLocked || !canDrawOverlays)) {
+                StorageHelper.saveDeferredMoment(context, momentJson.toString())
+            }
             return
         }
 
@@ -278,7 +281,8 @@ object ZenoMomentsEngine {
                 category = category
             )
 
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("zeno://spending")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("zeno://budgets")).apply {
+                setPackage(context.packageName)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pendingIntent = PendingIntent.getActivity(

@@ -56,6 +56,8 @@ import { posthog } from "@/config/posthog";
 import { ZenoMomentsService, DeferredMoment } from "@/services/zenoMoments";
 import { ZenoMomentModal } from "@/components/moments/ZenoMomentModal";
 import { AppLockGate } from "@/components/security/AppLockGate";
+import { RedesignProvider } from "@/components/redesign/RedesignProvider";
+import { fonts as redesignFonts } from "@/components/redesign/ui";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -378,6 +380,7 @@ function RootLayout() {
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    ...redesignFonts,
   });
 
   if (!fontsLoaded && !fontError) return null;
@@ -386,7 +389,9 @@ function RootLayout() {
     <AuthProvider>
       <FinanceProvider>
         <WalkthroughProvider>
-          <ThemedApp />
+          <RedesignProvider>
+            <ThemedApp />
+          </RedesignProvider>
         </WalkthroughProvider>
       </FinanceProvider>
     </AuthProvider>

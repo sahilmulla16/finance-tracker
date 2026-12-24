@@ -33,6 +33,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       fallbackToCacheTimeout: 0,
     },
     runtimeVersion: 'finance-sqlite-v1',
+    plugins: [
+      ...(config.plugins || []),
+      'expo-asset',
+      'expo-audio',
+    ],
     experiments: {
       ...config?.experiments,
       typedRoutes: true,

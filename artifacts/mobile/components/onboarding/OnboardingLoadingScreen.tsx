@@ -39,36 +39,36 @@ const PROGRESS_STAGES: ProgressStage[] = [
     percent: 25,
     mascot: "thinking",
     label: "Preparing your space...",
-    duration: 750,
-    holdMs: 300,
+    duration: 700,
+    holdMs: 200,
   },
   {
     percent: 50,
     mascot: "checklist",
     label: "Setting up your wallet...",
-    duration: 800,
-    holdMs: 300,
+    duration: 750,
+    holdMs: 200,
   },
   {
     percent: 55,
     mascot: "checklist",
     label: "Securing offline vault...",
-    duration: 500,
-    holdMs: 250,
+    duration: 450,
+    holdMs: 150,
   },
   {
     percent: 70,
     mascot: "checklist",
     label: "Finalizing your space...",
-    duration: 750,
-    holdMs: 300,
+    duration: 700,
+    holdMs: 200,
   },
   {
     percent: 100,
     mascot: "completed",
     label: "Welcome to Zeno!",
-    duration: 850,
-    holdMs: 700,
+    duration: 700,
+    holdMs: 450,
   },
 ];
 
@@ -85,9 +85,11 @@ export function OnboardingLoadingScreen({
   onInitialize,
   onComplete,
 }: OnboardingLoadingScreenProps) {
-  const colors = useColors();
-  const isDark = colors.isDark;
-  const accentColor = colors.primary;
+  const baseColors = useColors();
+  const isDark = baseColors.isDark;
+  const accentColor = isDark ? "#95f1c9" : "#074d40";
+  const onAccentColor = isDark ? "#082b22" : "#ffffff";
+  const colors = { ...baseColors, primary: accentColor, onPrimary: onAccentColor };
 
   const [currentMascot, setCurrentMascot] = useState<MascotType>("thinking");
   const [currentLabel, setCurrentLabel] = useState<string>("Preparing your space...");

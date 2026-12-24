@@ -37,8 +37,8 @@ import {
   SubscriptionPlan,
 } from "@/services/subscriptionService";
 
-// Existing transparent glossy Zeno cloud mascot asset
-const MASCOT_ASSET = require("@/assets/images/mascots/income-popup.webp");
+// New Zeno mascot asset from redesign
+const MASCOT_ASSET = require("@/assets/redesign/pose6.png");
 
 /**
  * Custom vector icon for "No Ads" matching the reference screenshot:

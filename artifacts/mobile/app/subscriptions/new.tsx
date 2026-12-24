@@ -53,7 +53,23 @@ const CURRENCIES = ["INR", "USD", "EUR", "GBP", "JPY", "CAD", "AUD"];
 
 export default function NewSubscriptionScreen() {
   const router = useRouter();
-  const colors = useColors();
+  const baseColors = useColors();
+  const colors = useMemo(
+    () => ({
+      ...baseColors,
+      canvas: "#000000",
+      surface: "#141414",
+      surfaceElevated: "#1F1F1F",
+      border: "rgba(255,255,255,0.10)",
+      fg: "#FFFFFF",
+      fgMuted: "#A8A3A3",
+      fgSubtle: "#7A7474",
+      primary: "#FF610C",
+      onPrimary: "#FFFFFF",
+      isDark: true,
+    }),
+    [baseColors],
+  );
   const params = useLocalSearchParams<{
     serviceId?: string;
     name?: string;
@@ -203,21 +219,36 @@ export default function NewSubscriptionScreen() {
       {/* ── Header ─────────────────────────────────────────────── */}
       <View style={styles.header}>
         <AnimatedPressable
-          style={styles.iconButton}
+          style={[
+            styles.iconButton,
+            {
+              width: 42,
+              height: 42,
+              borderRadius: 21,
+              backgroundColor: "rgba(255,255,255,0.06)",
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.12)",
+            },
+          ]}
           onPress={() => {
             void haptics.selection();
             router.back();
           }}
           accessibilityLabel="Back"
         >
-          <Feather name="arrow-left" size={22} color={colors.fg} />
+          <Feather name="chevron-left" size={22} color={colors.fg} />
         </AnimatedPressable>
 
-        <Text style={[styles.headerTitle, { color: colors.fg }]}>
+        <Text
+          style={[
+            styles.headerTitle,
+            { color: colors.fg, fontFamily: "Bold", letterSpacing: -0.4 },
+          ]}
+        >
           New Subscription
         </Text>
 
-        <View style={{ width: 40 }} />
+        <View style={{ width: 42 }} />
       </View>
 
       <KeyboardAvoidingView

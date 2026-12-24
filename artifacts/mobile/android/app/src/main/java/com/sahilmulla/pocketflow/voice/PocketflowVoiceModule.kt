@@ -61,9 +61,9 @@ class PocketflowVoiceModule(private val reactContext: ReactApplicationContext) :
                     val loc = if (!localeString.isNullOrBlank()) localeString else Locale.getDefault().toLanguageTag()
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, loc)
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, reactContext.packageName)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
                 }
 
                 speechRecognizer?.startListening(intent)

@@ -12,10 +12,7 @@ import {
 import { Image as ExpoImage } from "expo-image";
 import { useReducedMotion } from "react-native-reanimated";
 import { radius, spacing } from "@/constants/tokens";
-import {
-  MASCOT_ANIMATION_REGISTRY,
-  type MascotAnimationState,
-} from "@/services/mascotRegistry";
+import { Pet } from "@/components/redesign/Pet";
 
 export type MascotType =
   | "welcome"
@@ -47,28 +44,28 @@ export type MascotType =
  * reducing decoding payload by >80% while preserving 100% visual fidelity.
  */
 export const MASCOT_MAP: Record<MascotType, number> = {
-  welcome: require("@/assets/images/mascots/Welcome.webp"),
-  thinking: require("@/assets/images/mascots/Thinking.webp"),
-  okay: require("@/assets/images/mascots/okay.webp"),
-  checklist: require("@/assets/images/mascots/Checklist.webp"),
-  completed: require("@/assets/images/mascots/work-completed.webp"),
-  hii: require("@/assets/images/mascots/Hii.webp"),
-  idle: require("@/assets/images/mascots/Idle.webp"),
-  sad: require("@/assets/images/mascots/Sad.webp"),
-  "no-money": require("@/assets/images/mascots/No-Money.webp"),
-  peeking: require("@/assets/images/Zeno-Mascot/Glossy Mint Cloud Mascot Peeking.webp"),
-  winking: require("@/assets/images/Zeno-Mascot/Glossy Winking Cloud Mascot.webp"),
-  joyful: require("@/assets/images/Zeno-Mascot/Joyful Teal Cloud Mascot.webp"),
-  hello: require("@/assets/images/Zeno-Mascot/Hello.webp"),
-  coin: require("@/assets/images/Zeno-Mascot/Winking Cloud Mascot with Gold Rupee Coin.webp"),
-  blushing: require("@/assets/images/Zeno-Mascot/Cute Blushing Mint Cloud Mascot.webp"),
-  income: require("@/assets/images/mascots/income-popup.webp"),
-  "income-popup": require("@/assets/images/mascots/income-popup.webp"),
-  privacy: require("@/assets/images/mascots/privacy-vault.webp"),
-  "privacy-vault": require("@/assets/images/mascots/privacy-vault.webp"),
-  insights: require("@/assets/images/mascots/spending-insights.gif"),
-  "spending-insights": require("@/assets/images/mascots/spending-insights.gif"),
-  jumping: require("@/assets/images/mascots/spending-insights.gif"),
+  welcome: require("@/assets/redesign/pose0.png"),
+  thinking: require("@/assets/redesign/pose9.png"),
+  okay: require("@/assets/redesign/pose8.png"),
+  checklist: require("@/assets/redesign/pose10.png"),
+  completed: require("@/assets/redesign/pose3.png"),
+  hii: require("@/assets/redesign/pose4.png"),
+  idle: require("@/assets/redesign/pose0.png"),
+  sad: require("@/assets/redesign/pose7.png"),
+  "no-money": require("@/assets/redesign/pose2.png"),
+  peeking: require("@/assets/redesign/pose2.png"),
+  winking: require("@/assets/redesign/pose11.png"),
+  joyful: require("@/assets/redesign/pose1.png"),
+  hello: require("@/assets/redesign/pose4.png"),
+  coin: require("@/assets/redesign/pose6.png"),
+  blushing: require("@/assets/redesign/pose5.png"),
+  income: require("@/assets/redesign/pose6.png"),
+  "income-popup": require("@/assets/redesign/pose6.png"),
+  privacy: require("@/assets/redesign/pose8.png"),
+  "privacy-vault": require("@/assets/redesign/pose8.png"),
+  insights: require("@/assets/redesign/pose1.png"),
+  "spending-insights": require("@/assets/redesign/pose1.png"),
+  jumping: require("@/assets/redesign/pose3.png"),
 };
 
 /**
@@ -77,9 +74,34 @@ export const MASCOT_MAP: Record<MascotType, number> = {
  */
 export const MASCOT_PNG_MAP: Record<MascotType, number> = MASCOT_MAP;
 
+const MASCOT_POSE_MAP: Record<MascotType, number> = {
+  welcome: 0,
+  thinking: 9,
+  okay: 8,
+  checklist: 10,
+  completed: 3,
+  hii: 4,
+  idle: 0,
+  sad: 7,
+  "no-money": 2,
+  peeking: 2,
+  winking: 11,
+  joyful: 1,
+  hello: 4,
+  coin: 6,
+  blushing: 5,
+  income: 6,
+  "income-popup": 6,
+  privacy: 8,
+  "privacy-vault": 8,
+  insights: 1,
+  "spending-insights": 1,
+  jumping: 3,
+};
+
 interface MascotGuideProps {
   mascot: MascotType;
-  animatedState?: MascotAnimationState;
+  animatedState?: string;
   playing?: boolean;
   size?: number;
   floating?: boolean;
@@ -136,15 +158,8 @@ export function MascotGuide({
     outputRange: [0, -6, 0],
   });
 
-  const animatedEntry = animatedState
-    ? MASCOT_ANIMATION_REGISTRY[animatedState]
-    : undefined;
-  const useAnimatedWebp = Boolean(animatedEntry && !reducedMotion);
-  const source = useAnimatedWebp
-    ? animatedEntry!.source
-    : animatedEntry
-      ? MASCOT_MAP[animatedEntry.staticFallbackKey]
-      : MASCOT_MAP[mascot] || MASCOT_MAP.welcome;
+  const poseIndex = MASCOT_POSE_MAP[mascot] ?? 0;
+  const celebrate = mascot === "completed" || mascot === "jumping";
 
   return (
     <Animated.View
@@ -179,23 +194,8 @@ export function MascotGuide({
         </View>
       )}
 
-      {/* Mascot Image with hardware acceleration and instant memory-disk caching */}
-      <ExpoImage
-        source={source}
-        style={[
-          {
-            width: size,
-            height: size,
-          },
-          imageStyle,
-        ]}
-        contentFit="contain"
-        priority={priority}
-        cachePolicy="memory-disk"
-        recyclingKey={animatedState ? "mascot-animated" : `mascot-${mascot}`}
-        autoplay={useAnimatedWebp ? playing : true}
-        transition={0}
-      />
+      {/* Interactive animated Zeno mascot (tap, hold/hug, pet, tickle, lift) */}
+      <Pet size={size} pose={poseIndex} celebrate={celebrate} />
     </Animated.View>
   );
 }
